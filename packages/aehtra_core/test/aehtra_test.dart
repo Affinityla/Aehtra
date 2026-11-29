@@ -6,30 +6,50 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
-http.Response json(Object o) => http.Response.bytes(utf8.encode(jsonEncode(o)), 200);
+http.Response json(Object o, [int stato = 200]) => http.Response.bytes(utf8.encode(jsonEncode(o)), stato);
 
-Server serverFinto({String? risposta}) => Server(
-      client: MockClient((req) async {
-        if (req.url.path == '/api/maestro') {
-          return risposta == null
-              ? json({'off': true})
-              : json({'a': risposta});
-        }
-        if (req.url.path == '/api/lezioni') {
+/// Finto server vLLM: ricorda l'ultima richiesta ricevuta.
+class ServerFinto {
+  Map<String, dynamic>? ultima;
+  String? auth;
+  bool acceso;
+  ServerFinto({this.acceso = true});
+
+  http.Client get client => MockClient((req) async {
+        if (!acceso) throw const SocketException('spento');
+        auth = req.headers['authorization'];
+        if (req.url.path == '/v1/models') {
           return json({
-                'n': 2,
-                'lezioni': [
-                  {'q': 'Che cos\'è il deserto?', 'a': 'Una zona molto arida.'},
-                  {'q': 'rotto', 'a': 5},
-                ]
-              });
+            'data': [
+              {'id': 'aehtra-qwen3-8b'}
+            ]
+          });
         }
-        return http.Response('', 404);
-      }),
-    );
+        if (req.url.path == '/v1/chat/completions') {
+          ultima = jsonDecode(req.body) as Map<String, dynamic>;
+          final msgs = ultima!['messages'] as List;
+          return json({
+            'choices': [
+              {
+                'message': {'content': '<think>ragiono</think>\nHai scritto: ${msgs.last['content']}'}
+              }
+            ]
+          });
+        }
+        return json({}, 404);
+      });
+}
 
-Aehtra nuova(Archivio arc, Server s) =>
-    Aehtra(memoria: Memoria(arc), server: s, contenuti: Contenuti(Directory.systemTemp, arc, s));
+Future<Aehtra> nuova(ServerFinto s, {String url = 'https://pod-8000.proxy.runpod.net/v1/'}) async {
+  final arc = ArchivioInMemoria();
+  final a = Aehtra(
+    memoria: Memoria(arc),
+    modello: Modello(arc, client: s.client),
+    contenuti: Contenuti(Directory.systemTemp, arc, Server()),
+  );
+  if (url.isNotEmpty) await a.modello.imposta(url: url, chiave: 'segreta');
+  return a;
+}
 
 void main() {
   test('la memoria ricorda domande simili e sopravvive al riavvio', () async {
@@ -42,27 +62,42 @@ void main() {
     expect(dopo.ricorda('che ore sono'), isNull);
   });
 
-  test('il Maestro insegna e la seconda volta risponde Aehtra', () async {
-    final a = nuova(ArchivioInMemoria(), serverFinto(risposta: 'Un insieme di neuroni artificiali.'));
-    final r1 = await a.rispondi('Che cos\'è una rete neurale?');
-    expect(r1.fonte, Fonte.maestro);
-    final r2 = await a.rispondi('che cos\'è una rete neurale');
-    expect(r2.fonte, Fonte.memoria);
-    expect(r2.testo, r1.testo);
-    expect(a.memoria.autonomia, 50);
+  test('l\'indirizzo viene ripulito', () async {
+    final a = await nuova(ServerFinto());
+    expect(a.modello.url, 'https://pod-8000.proxy.runpod.net');
   });
 
-  test('senza Maestro e senza rete spiega il motivo', () async {
-    final a = nuova(ArchivioInMemoria(), serverFinto());
+  test('risponde il modello, senza il ragionamento, con la conversazione', () async {
+    final s = ServerFinto();
+    final a = await nuova(s);
+    final r1 = await a.rispondi('Ciao');
+    expect(r1.fonte, Fonte.modello);
+    expect(r1.testo, 'Hai scritto: Ciao');
+    await a.rispondi('Come ti chiami?');
+    final msgs = s.ultima!['messages'] as List;
+    expect(msgs.first['role'], 'system');
+    expect(msgs.first['content'], contains('Aehtra'));
+    expect(msgs.length, 4); // istruzioni + domanda + risposta + domanda
+    expect(s.ultima!['model'], 'aehtra-qwen3-8b');
+    expect(s.auth, 'Bearer segreta');
+  });
+
+  test('server spento: risponde con ciò che ricorda', () async {
+    final s = ServerFinto();
+    final a = await nuova(s);
+    await a.rispondi('Che cos\'è il deserto?');
+    s.acceso = false;
+    final r = await a.rispondi('che cos\'è il deserto');
+    expect(r.fonte, Fonte.memoria);
+    expect(r.testo, 'Hai scritto: Che cos\'è il deserto?');
+    expect(a.storia.last.io, isFalse); // la domanda fallita non resta nella conversazione
+  });
+
+  test('senza indirizzo spiega come collegarla', () async {
+    final a = await nuova(ServerFinto(), url: '');
     final r = await a.rispondi('Perché il cielo è blu?');
     expect(r.fonte, Fonte.nessuna);
-    expect(r.testo, contains('Maestro'));
-  });
-
-  test('le lezioni scaricate scartano quelle rovinate', () async {
-    final a = nuova(ArchivioInMemoria(), serverFinto());
-    expect(await a.scaricaLezioni(), 1);
-    expect(a.memoria.ultimaLezione, 2);
+    expect(r.testo, contains('indirizzo'));
   });
 
   test('una rete con file della misura sbagliata viene rifiutata', () {
@@ -70,4 +105,3 @@ void main() {
     expect(Nlm.daFile(meta, Uint8List.fromList([1, 2, 3])), isNull);
   });
 }
-

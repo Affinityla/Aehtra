@@ -1,26 +1,25 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:http/http.dart' as http;
 import 'archivio.dart';
 import 'contenuti.dart';
 import 'memoria.dart';
+import 'modello.dart';
 import 'nlm.dart';
 import 'server.dart';
 
 /// Da dove arriva una risposta di Aehtra.
 enum Fonte {
-  /// Ricordata: l'aveva già imparata (conta come autonoma).
+  /// Dal suo modello (Qwen3-8B affinato): la Aehtra vera.
+  modello,
+
+  /// Senza collegamento: una risposta che ricordava.
   memoria,
 
-  /// Frase composta dalla sua rete linguistica.
+  /// Senza collegamento: frase della piccola rete linguistica locale.
   rete,
 
-  /// Il Maestro non risponde e lei dice quel che sa con la sua rete.
-  reteRiserva,
-
-  /// Chiesta al Maestro e imparata in quel momento.
-  maestro,
-
-  /// Nessuna risposta (errore o niente da dire).
+  /// Nessuna risposta.
   nessuna,
 }
 
@@ -32,25 +31,34 @@ class Risposta {
 
 /// Aehtra, la IA centrale: è l'unico punto da cui le app passano.
 ///
-/// Oggi: memoria + rete linguistica + Maestro. In futuro qui sotto lavoreranno
-/// anche i bot (Autore, ClueForge, calibratore) e i personaggi, guidati da lei.
+/// Il suo cervello è il modello servito sul server di Andrei. Se il server non
+/// risponde, se la cava da sola sul telefono con memoria e piccola rete.
+/// In futuro qui sotto lavoreranno anche bot e personaggi, guidati da lei.
 class Aehtra {
+  static const _maxStoria = 12;
+
   final Memoria memoria;
-  final Server server;
+  final Modello modello;
   final Contenuti contenuti;
   Nlm? rete;
+  final List<Turno> storia = [];
 
-  Aehtra({required this.memoria, required this.server, required this.contenuti, this.rete});
+  Aehtra({required this.memoria, required this.modello, required this.contenuti, this.rete});
 
   /// Prepara Aehtra: [cartella] è dove tenere i file scaricati dal server.
-  static Future<Aehtra> avvia({required Archivio archivio, required Directory cartella, Server? server}) async {
+  static Future<Aehtra> avvia(
+      {required Archivio archivio, required Directory cartella, Server? server, http.Client? client}) async {
     final s = server ?? Server();
-    final a = Aehtra(memoria: Memoria(archivio), server: s, contenuti: Contenuti(cartella, archivio, s));
+    final a = Aehtra(
+      memoria: Memoria(archivio),
+      modello: Modello(archivio, client: client),
+      contenuti: Contenuti(cartella, archivio, s),
+    );
     await a.ricaricaFile();
     return a;
   }
 
-  /// Rilegge rete e conoscenza di base dai file già scaricati.
+  /// Rilegge la piccola rete e la conoscenza di base dai file già scaricati.
   Future<void> ricaricaFile() async {
     try {
       final j = await contenuti.file('nlm.json');
@@ -65,25 +73,6 @@ class Aehtra {
     } catch (_) {}
   }
 
-  /// Scarica le nuove lezioni del Maestro. Restituisce quante ne ha imparate.
-  Future<int> scaricaLezioni() async {
-    try {
-      final r = await server.lezioni(memoria.ultimaLezione);
-      var n = 0;
-      for (final l in r.lezioni) {
-        final q = l['q'], a = l['a'];
-        if (q is String && a is String) {
-          await memoria.impara(q, a);
-          n++;
-        }
-      }
-      if (r.lezioni.isNotEmpty) await memoria.salvaUltimaLezione(r.n);
-      return n;
-    } catch (_) {
-      return 0;
-    }
-  }
-
   /// Aggiorna i file dal server; se ne arrivano di nuovi li ricarica. Restituisce quanti.
   Future<int> aggiornaFile() async {
     final n = await contenuti.aggiorna();
@@ -91,40 +80,40 @@ class Aehtra {
     return n;
   }
 
-  /// Vero se la domanda chiede ad Aehtra di parlare da sola.
-  static bool chiedeDiParlare(String q) => q.toLowerCase().trim().startsWith('dimmi qualcosa');
+  void _ricordaTurno(Turno t) {
+    storia.add(t);
+    if (storia.length > _maxStoria) storia.removeRange(0, storia.length - _maxStoria);
+  }
 
-  /// Risponde a una domanda: prima la memoria, poi la rete, poi il Maestro.
+  /// Risponde: prima il suo modello, se non è raggiungibile memoria e piccola rete.
   Future<Risposta> rispondi(String domanda) async {
     final q = domanda.trim();
     if (q.isEmpty) return const Risposta('', Fonte.nessuna);
+    _ricordaTurno(Turno(true, q));
+
+    String? motivo;
+    if (modello.configurato) {
+      try {
+        final a = await modello.chiedi(storia);
+        _ricordaTurno(Turno(false, a));
+        await memoria.impara(q, a);
+        return Risposta(a, Fonte.modello);
+      } catch (e) {
+        motivo = e is String ? e : 'Non riesco a raggiungere il server.';
+      }
+    } else {
+      motivo = 'Non sono ancora collegata al mio server: tocca il titolo in alto per inserire l\'indirizzo.';
+    }
+    storia.removeLast();
 
     final ricordo = memoria.ricorda(q);
-    if (ricordo != null) {
-      await memoria.segna('auto');
-      return Risposta(ricordo.a, Fonte.memoria);
-    }
-
-    if (chiedeDiParlare(q)) {
-      final f = await parlaDaSola(q);
-      return f == null
-          ? const Risposta('Non ho ancora imparato abbastanza parole. Riprova tra poco.', Fonte.nessuna)
-          : Risposta(f, Fonte.rete);
-    }
-
-    try {
-      final a = await server.chiediMaestro(q);
-      await memoria.impara(q, a);
-      await memoria.segna('maestro');
-      return Risposta(a, Fonte.maestro);
-    } catch (e) {
-      final f = await parlaDaSola(q);
-      if (f != null) return Risposta(f, Fonte.reteRiserva);
-      return Risposta(e is String ? e : 'Non riesco a collegarmi. Riprova tra poco.', Fonte.nessuna);
-    }
+    if (ricordo != null) return Risposta(ricordo.a, Fonte.memoria);
+    final f = await parlaDaSola(q);
+    if (f != null) return Risposta(f, Fonte.rete);
+    return Risposta(motivo, Fonte.nessuna);
   }
 
-  /// La rete compone una frase partendo da una parola della domanda.
+  /// La piccola rete compone una frase partendo da una parola della domanda.
   Future<String?> parlaDaSola(String q) async {
     final n = rete;
     if (n == null) return null;

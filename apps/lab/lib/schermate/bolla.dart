@@ -12,10 +12,9 @@ class Msg {
 
   /// Messaggio di Aehtra con la nota giusta secondo da dove arriva la risposta.
   factory Msg.daRisposta(Risposta r) => Msg(false, r.testo, nota: switch (r.fonte) {
-        Fonte.rete => '🧠 frase composta dalla mia rete',
-        Fonte.reteRiserva => '🧠 il Maestro non risponde: ti dico quel che so',
-        Fonte.maestro => '🎓 appena imparato — la prossima volta rispondo io',
-        Fonte.memoria || Fonte.nessuna => null,
+        Fonte.memoria => '📴 senza collegamento: ti dico ciò che ricordo',
+        Fonte.rete => '📴 senza collegamento: frase della mia piccola rete',
+        Fonte.modello || Fonte.nessuna => null,
       });
 }
 

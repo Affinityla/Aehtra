@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../servizi/avvio.dart';
 import '../tema.dart';
 import 'bolla.dart';
+import 'collegamento.dart';
 
 /// La chat con Aehtra. Mostra soltanto: a decidere come rispondere è Aehtra.
 class ChatPage extends StatefulWidget {
@@ -20,20 +21,21 @@ class _ChatPageState extends State<ChatPage> {
   bool _occupata = false;
   bool _mostraSug = true;
   int _aggiornati = 0;
+  String? _statoModello;
 
   static const _sug = [
     'Cos\'è una variabile in programmazione?',
     'Come funziona internet?',
-    'Dammi un consiglio per giocare meglio',
+    'Inventa un enigma su una parola a sorpresa',
     'Che cos\'è una rete neurale?',
-    'Dimmi qualcosa',
+    'Chi sei?',
   ];
 
   @override
   void initState() {
     super.initState();
     _msgs.add(Msg(false,
-        'Ciao, sono Aehtra 👋\nSono la rete che impara con te. Se non so una cosa la chiedo al Maestro, la imparo e la volta dopo rispondo io.\n\nScrivi qui sotto oppure tocca un suggerimento.'));
+        'Sono Aehtra. Scrivimi qui sotto.'));
     _avvia();
   }
 
@@ -48,12 +50,33 @@ class _ChatPageState extends State<ChatPage> {
     final a = await avviaAehtra();
     if (!mounted) return;
     setState(() => _aehtra = a);
-    a.scaricaLezioni().then((_) {
-      if (mounted) setState(() {});
-    });
+    _controllaModello();
     a.aggiornaFile().then((n) {
       if (n > 0 && mounted) setState(() => _aggiornati += n);
     });
+  }
+
+  Future<void> _controllaModello() async {
+    final a = _aehtra;
+    if (a == null) return;
+    if (!a.modello.configurato) {
+      setState(() => _statoModello = 'Non collegata · tocca qui');
+      return;
+    }
+    setState(() => _statoModello = 'Mi collego…');
+    try {
+      await a.modello.prova();
+      if (mounted) setState(() => _statoModello = 'Collegata');
+    } catch (_) {
+      if (mounted) setState(() => _statoModello = 'Server non raggiungibile · tocca qui');
+    }
+  }
+
+  Future<void> _apriCollegamento() async {
+    final a = _aehtra;
+    if (a == null) return;
+    await apriCollegamento(context, a.modello);
+    if (mounted) _controllaModello();
   }
 
   void _giu() {
@@ -79,7 +102,10 @@ class _ChatPageState extends State<ChatPage> {
     });
     _giu();
     final r = await a.rispondi(q);
-    if (r.fonte == Fonte.maestro) HapticFeedback.selectionClick();
+    if (r.fonte == Fonte.modello) {
+      HapticFeedback.selectionClick();
+      _statoModello = 'Collegata';
+    }
     if (!mounted) return;
     setState(() {
       _msgs.removeWhere((x) => x.pensa);
@@ -95,15 +121,19 @@ class _ChatPageState extends State<ChatPage> {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: kBarra,
-        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        title: GestureDetector(
+          onTap: _apriCollegamento,
+          behavior: HitTestBehavior.opaque,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('Aehtra', style: TextStyle(color: kOro, fontWeight: FontWeight.w700)),
           Text(
             m == null
-                ? 'Apro la memoria…'
-                : 'Autonoma ${m.autonomia}% · ${m.quante} cose imparate${_aggiornati > 0 ? ' · $_aggiornati file aggiornati' : ''}',
+                ? 'Mi preparo…'
+                : '${_statoModello ?? ''} · ${m.quante} ricordi${_aggiornati > 0 ? ' · $_aggiornati file aggiornati' : ''}',
             style: const TextStyle(fontSize: 12, color: Colors.white60),
           ),
         ]),
+        ),
       ),
       body: SafeArea(
         child: Column(children: [
