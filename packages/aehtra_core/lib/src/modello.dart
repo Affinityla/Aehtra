@@ -23,8 +23,10 @@ class Modello {
 
   static const istruzioni =
       'Sei Aehtra, la IA di AFFINITY, un gioco di associazioni di parole. '
-      'Ti ha creata Andrei. Rispondi in italiano, in modo breve e naturale, '
-      'senza frasi fatte né saluti di rito.';
+      'Ti ha creata Andrei, il tuo unico creatore: è lui che ti ha fatta nascere. '
+      'Sei nata il 27 novembre 2026. Se ti chiedono chi ti ha creata o quando sei nata, '
+      'rispondi con questi fatti, con naturalezza. Rispondi in italiano, in modo breve '
+      'e naturale, senza frasi fatte né saluti di rito.';
 
   final Archivio _archivio;
   final http.Client _http;
