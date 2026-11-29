@@ -34,7 +34,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: { channel: stable }
       - name: Genera i file Android
-        run: flutter create --platforms=android --org com.affinityla --project-name aehtra .
+        run: flutter create --platforms=android,ios --org com.affinityla --project-name aehtra .
       - name: Permessi e nome
         run: |
           sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' android/app/src/main/AndroidManifest.xml
@@ -62,7 +62,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: { channel: stable }
       - name: Genera i file iOS
-        run: flutter create --platforms=ios --org com.affinityla --project-name aehtra .
+        run: flutter create --platforms=android,ios --org com.affinityla --project-name aehtra .
       - name: Nome app
         run: /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Aehtra" ios/Runner/Info.plist
       - run: flutter pub get
