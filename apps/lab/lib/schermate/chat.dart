@@ -120,7 +120,12 @@ class _ChatPageState extends State<ChatPage> {
     final m = _aehtra?.memoria;
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: kBarra,
+        backgroundColor: const Color(0xE01A1540),
+        leadingWidth: 56,
+        leading: const Padding(
+          padding: EdgeInsets.only(left: 12),
+          child: CircleAvatar(radius: 20, backgroundImage: AssetImage(kImgAehtraViso)),
+        ),
         title: GestureDetector(
           onTap: _apriCollegamento,
           behavior: HitTestBehavior.opaque,
@@ -135,7 +140,11 @@ class _ChatPageState extends State<ChatPage> {
         ]),
         ),
       ),
-      body: SafeArea(
+      body: Container(
+        decoration: const BoxDecoration(
+          image: DecorationImage(image: AssetImage(kImgSfondo), fit: BoxFit.cover, opacity: 0.55),
+        ),
+        child: SafeArea(
         child: Column(children: [
           Expanded(
             child: ListView(
@@ -158,6 +167,7 @@ class _ChatPageState extends State<ChatPage> {
           ),
           _barraScrittura(),
         ]),
+        ),
       ),
     );
   }

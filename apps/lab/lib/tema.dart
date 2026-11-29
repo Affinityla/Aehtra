@@ -14,3 +14,8 @@ final temaAehtra = ThemeData(
   colorScheme: const ColorScheme.dark(primary: kViola, secondary: kOro),
   useMaterial3: true,
 );
+
+/// Immagini (segnaposto ritagliati dal collage di ChatGPT, da sostituire).
+const kImgSfondo = 'assets/grafica/sfondo.jpg';
+const kImgAehtraViso = 'assets/grafica/aehtra_viso.png';
+String kImgPersonaggio(String nome, String posa) => 'assets/grafica/personaggi/${nome}_$posa.png';

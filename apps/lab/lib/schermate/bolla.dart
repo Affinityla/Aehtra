@@ -25,14 +25,12 @@ class Bolla extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final x = msg;
-    return Align(
-      alignment: x.io ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
+    final bolla = Container(
         margin: const EdgeInsets.symmetric(vertical: 4),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * .86),
+        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * .78),
         decoration: BoxDecoration(
-          color: x.io ? kMiaBolla : kCarta,
+          color: x.io ? kMiaBolla : kCarta.withValues(alpha: 0.92),
           borderRadius: BorderRadius.circular(18),
           border: x.io ? null : Border.all(color: const Color(0x33FFFFFF)),
         ),
@@ -49,7 +47,17 @@ class Bolla extends StatelessWidget {
                   fontStyle: x.pensa ? FontStyle.italic : FontStyle.normal,
                   color: x.pensa ? Colors.white60 : Colors.white)),
         ]),
+      );
+    if (x.io) return Align(alignment: Alignment.centerRight, child: bolla);
+    return Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+      Padding(
+        padding: const EdgeInsets.only(right: 6, bottom: 6),
+        child: CircleAvatar(
+          radius: 14,
+          backgroundImage: AssetImage(x.pensa ? kImgPersonaggio('aehtra', 'parla') : kImgAehtraViso),
+        ),
       ),
-    );
+      Flexible(child: bolla),
+    ]);
   }
 }
