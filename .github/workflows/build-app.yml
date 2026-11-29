@@ -1,13 +1,32 @@
 name: build-app
 on:
   push:
-    branches: [app-nativa]
+    branches: [app-nativa, 'struttura-*']
   workflow_dispatch: {}
 permissions:
   contents: write
 jobs:
-  android:
+  verifica:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable }
+      - name: Prove del cervello (aehtra_core)
+        working-directory: packages/aehtra_core
+        run: |
+          dart pub get
+          dart analyze
+          dart test
+      - name: Controllo dell'app Lab
+        working-directory: apps/lab
+        run: |
+          flutter pub get
+          flutter analyze --no-fatal-infos
+  android:
+    needs: verifica
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: apps/lab } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -23,14 +42,17 @@ jobs:
       - run: flutter pub get
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
-        with: { name: Aehtra-apk, path: build/app/outputs/flutter-apk/app-release.apk }
+        with: { name: Aehtra-apk, path: apps/lab/build/app/outputs/flutter-apk/app-release.apk }
       - name: Pubblica nelle Release
+        if: github.ref == 'refs/heads/app-nativa'
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           cp build/app/outputs/flutter-apk/app-release.apk Aehtra.apk
           gh release create "aehtra-android-${{ github.run_number }}" Aehtra.apk --title "Aehtra Android ${{ github.run_number }}" --notes "App Android di Aehtra (da installare a mano)."
   ios:
+    needs: verifica
     runs-on: macos-latest
+    defaults: { run: { working-directory: apps/lab } }
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -47,7 +69,8 @@ jobs:
           cp -R build/ios/iphoneos/Runner.app Payload/
           zip -qr Aehtra.ipa Payload
       - uses: actions/upload-artifact@v4
-        with: { name: Aehtra-ipa, path: Aehtra.ipa }
+        with: { name: Aehtra-ipa, path: apps/lab/Aehtra.ipa }
       - name: Pubblica nelle Release
+        if: github.ref == 'refs/heads/app-nativa'
         env: { GH_TOKEN: '${{ github.token }}' }
         run: gh release create "aehtra-ios-${{ github.run_number }}" Aehtra.ipa --title "Aehtra iOS ${{ github.run_number }}" --notes "App iPhone di Aehtra non firmata, da installare con Sideloadly o AltStore."
