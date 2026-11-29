@@ -77,9 +77,11 @@ class Modello {
 
   /// Controlla se Aehtra è accesa e pronta. Lancia il motivo se non lo è.
   ///
-  /// Se c'è un indirizzo manuale ma non risponde (connessione impossibile,
-  /// non solo "non ancora pronta"), si ripiega sul collegamento automatico
-  /// invece di restare bloccati su un pod che magari non esiste più.
+  /// Se c'è un indirizzo manuale ma non va bene (non risponde, risponde con
+  /// qualcos'altro, o è semplicemente sbagliato), si ripiega sempre sul
+  /// collegamento automatico invece di restare bloccati su un indirizzo
+  /// vecchio o scritto per errore (per esempio il link della dashboard di
+  /// RunPod invece di quello del pod).
   Future<String> prova() async {
     if (manuale) {
       try {
@@ -87,8 +89,8 @@ class Modello {
             .get(Uri.parse('$url/salute'), headers: _intestazioniManuali)
             .timeout(const Duration(seconds: 8));
         return _leggiSalute(r, 'collegamento manuale');
-      } catch (e) {
-        if (e is String) rethrow; // risposta arrivata ma non pronta: motivo vero, non un errore di rete
+      } catch (_) {
+        // qualunque problema con l'indirizzo manuale: si prova comunque quello automatico
       }
     }
     final r = await _http
@@ -113,9 +115,9 @@ class Modello {
 
   /// Risponde all'ultima domanda tenendo conto della conversazione.
   ///
-  /// Come in [prova]: un indirizzo manuale irraggiungibile (non solo "non pronto")
-  /// fa ripiegare in automatico sul collegamento del server, in modo che un
-  /// indirizzo vecchio dimenticato nelle impostazioni non blocchi Aehtra.
+  /// Come in [prova]: qualunque problema con l'indirizzo manuale fa ripiegare
+  /// sul collegamento automatico, in modo che un indirizzo vecchio o sbagliato
+  /// dimenticato nelle impostazioni non blocchi Aehtra.
   Future<String> chiedi(List<Turno> storia) async {
     final corpo = jsonEncode({
       'model': 'aehtra',
@@ -132,8 +134,8 @@ class Modello {
             .post(Uri.parse('$url/v1/chat/completions'), headers: _intestazioniManuali, body: corpo)
             .timeout(const Duration(seconds: 60));
         return _leggiChat(r);
-      } catch (e) {
-        if (e is String) rethrow;
+      } catch (_) {
+        // qualunque problema con l'indirizzo manuale: si prova comunque quello automatico
       }
     }
     final r = await _http
