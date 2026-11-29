@@ -42,10 +42,17 @@ class Aehtra {
   final Modello modello;
   final Contenuti contenuti;
   final CodaFeedback feedback;
+  final Archivio archivio;
   Nlm? rete;
   final List<Turno> storia = [];
 
-  Aehtra({required this.memoria, required this.modello, required this.contenuti, required this.feedback, this.rete});
+  Aehtra(
+      {required this.memoria,
+      required this.modello,
+      required this.contenuti,
+      required this.feedback,
+      required this.archivio,
+      this.rete});
 
   /// Prepara Aehtra: [cartella] è dove tenere i file scaricati dal server.
   static Future<Aehtra> avvia(
@@ -56,6 +63,7 @@ class Aehtra {
       modello: Modello(archivio, client: client, serverBase: s.base),
       contenuti: Contenuti(cartella, archivio, s),
       feedback: CodaFeedback(cartella, archivio, s),
+      archivio: archivio,
     );
     await a.ricaricaFile();
     return a;

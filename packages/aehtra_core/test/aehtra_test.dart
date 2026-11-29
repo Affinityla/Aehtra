@@ -53,6 +53,7 @@ Future<Aehtra> nuova(ServerFinto s, {String url = 'https://pod-8000.proxy.runpod
     modello: Modello(arc, client: s.client, serverBase: 'https://srv.test'),
     contenuti: Contenuti(Directory.systemTemp, arc, Server()),
     feedback: CodaFeedback(Directory.systemTemp.createTempSync('fb'), arc, Server(client: s.client)),
+    archivio: arc,
   );
   if (url.isNotEmpty) await a.modello.imposta(url: url, chiave: 'segreta');
   return a;

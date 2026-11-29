@@ -1,7 +1,7 @@
 name: aehtra_core
 description: Il cervello di Aehtra (modello, memoria, piccola rete, contenuti). Senza schermate, usato dal Lab e in futuro dal Gioco.
 publish_to: none
-version: 0.4.0
+version: 0.5.0
 environment:
   sdk: ">=3.0.0 <4.0.0"
 dependencies:

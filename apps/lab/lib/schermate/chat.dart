@@ -5,6 +5,7 @@ import '../servizi/avvio.dart';
 import '../tema.dart';
 import 'bolla.dart';
 import 'collegamento.dart';
+import 'pod.dart';
 
 /// La chat con Aehtra. Mostra soltanto: a decidere come rispondere è Aehtra.
 class ChatPage extends StatefulWidget {
@@ -75,6 +76,12 @@ class _ChatPageState extends State<ChatPage> {
     if (a == null) return;
     await apriCollegamento(context, a.modello);
     if (mounted) _controllaModello();
+  }
+
+  Future<void> _apriPod() async {
+    final a = _aehtra;
+    if (a == null) return;
+    await apriPod(context, a);
   }
 
   /// Tieni premuta una risposta: dici ad Aehtra se era giusta o la correggi.
@@ -194,6 +201,13 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ]),
         ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.power_settings_new, color: kOro),
+            tooltip: 'Pod',
+            onPressed: _apriPod,
+          ),
+        ],
       ),
       body: Container(
         decoration: const BoxDecoration(
