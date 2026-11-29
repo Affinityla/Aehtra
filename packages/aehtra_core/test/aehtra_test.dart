@@ -13,6 +13,8 @@ class ServerFinto {
   Map<String, dynamic>? ultima;
   String? auth;
   bool acceso;
+  bool podAcceso = true;
+  String? percorso;
   final ricevuti = <Map<String, dynamic>>[];
   ServerFinto({this.acceso = true});
 
@@ -23,15 +25,13 @@ class ServerFinto {
           ricevuti.addAll((jsonDecode(req.body) as List).cast<Map<String, dynamic>>());
           return json({'n': ricevuti.length});
         }
-        if (req.url.path == '/v1/models') {
-          return json({
-            'data': [
-              {'id': 'Qwen3-8B'},
-              {'id': 'aehtra-nuova'}
-            ]
-          });
+        if (req.url.path == '/salute') return json({'pronto': true});
+        if (req.url.path == '/api/aehtra/salute') return json(podAcceso ? {'pronto': true, 'acceso': true} : {'pronto': false, 'acceso': false});
+        if (req.url.path == '/api/aehtra/chat' && !podAcceso) {
+          return json({'errore': 'Nessun modello collegato al momento (pod spento).'}, 503);
         }
-        if (req.url.path == '/v1/chat/completions') {
+        if (req.url.path == '/v1/chat/completions' || req.url.path == '/api/aehtra/chat') {
+          percorso = req.url.path;
           ultima = jsonDecode(req.body) as Map<String, dynamic>;
           final msgs = ultima!['messages'] as List;
           return json({
@@ -50,7 +50,7 @@ Future<Aehtra> nuova(ServerFinto s, {String url = 'https://pod-8000.proxy.runpod
   final arc = ArchivioInMemoria();
   final a = Aehtra(
     memoria: Memoria(arc),
-    modello: Modello(arc, client: s.client),
+    modello: Modello(arc, client: s.client, serverBase: 'https://srv.test'),
     contenuti: Contenuti(Directory.systemTemp, arc, Server()),
     feedback: CodaFeedback(Directory.systemTemp.createTempSync('fb'), arc, Server(client: s.client)),
   );
@@ -85,7 +85,8 @@ void main() {
     expect(msgs.first['role'], 'system');
     expect(msgs.first['content'], contains('Aehtra'));
     expect(msgs.length, 4); // istruzioni + domanda + risposta + domanda
-    expect(s.ultima!['model'], 'aehtra-nuova');
+    expect(s.ultima!['model'], 'aehtra');
+    expect(s.percorso, '/v1/chat/completions');
     expect(s.auth, 'Bearer segreta');
   });
 
@@ -100,11 +101,22 @@ void main() {
     expect(a.storia.last.io, isFalse); // la domanda fallita non resta nella conversazione
   });
 
-  test('senza indirizzo spiega come collegarla', () async {
-    final a = await nuova(ServerFinto(), url: '');
+  test('senza indirizzo passa dal server, che sa dov\'è il pod', () async {
+    final s = ServerFinto();
+    final a = await nuova(s, url: '');
+    expect(await a.modello.prova(), 'collegamento automatico');
+    final r = await a.rispondi('Ciao');
+    expect(r.fonte, Fonte.modello);
+    expect(s.percorso, '/api/aehtra/chat');
+  });
+
+  test('pod spento: lo dice e risponde senza modello', () async {
+    final s = ServerFinto()..podAcceso = false;
+    final a = await nuova(s, url: '');
+    await expectLater(a.modello.prova(), throwsA(contains('spenta')));
     final r = await a.rispondi('Perché il cielo è blu?');
     expect(r.fonte, Fonte.nessuna);
-    expect(r.testo, contains('indirizzo'));
+    expect(r.testo, contains('pod spento'));
   });
 
   test('una rete con file della misura sbagliata viene rifiutata', () {

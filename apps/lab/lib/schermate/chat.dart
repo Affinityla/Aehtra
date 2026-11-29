@@ -60,16 +60,13 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _controllaModello() async {
     final a = _aehtra;
     if (a == null) return;
-    if (!a.modello.configurato) {
-      setState(() => _statoModello = 'Non collegata · tocca qui');
-      return;
-    }
     setState(() => _statoModello = 'Mi collego…');
     try {
       await a.modello.prova();
-      if (mounted) setState(() => _statoModello = 'Collegata');
-    } catch (_) {
-      if (mounted) setState(() => _statoModello = 'Server non raggiungibile · tocca qui');
+      if (mounted) setState(() => _statoModello = 'Accesa');
+    } catch (e) {
+      final spenta = e is String && e.contains('spenta');
+      if (mounted) setState(() => _statoModello = spenta ? 'Spenta · rispondo da sola' : 'Non raggiungibile · tocca qui');
     }
   }
 
@@ -162,7 +159,7 @@ class _ChatPageState extends State<ChatPage> {
     final r = await a.rispondi(q);
     if (r.fonte == Fonte.modello) {
       HapticFeedback.selectionClick();
-      _statoModello = 'Collegata';
+      _statoModello = 'Accesa';
     }
     if (!mounted) return;
     setState(() {

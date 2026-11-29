@@ -53,7 +53,7 @@ class Aehtra {
     final s = server ?? Server();
     final a = Aehtra(
       memoria: Memoria(archivio),
-      modello: Modello(archivio, client: client),
+      modello: Modello(archivio, client: client, serverBase: s.base),
       contenuti: Contenuti(cartella, archivio, s),
       feedback: CodaFeedback(cartella, archivio, s),
     );

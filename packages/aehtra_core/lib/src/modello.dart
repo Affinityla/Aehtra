@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'archivio.dart';
+import 'server.dart';
 
 /// Un turno della conversazione.
 class Turno {
@@ -9,9 +10,11 @@ class Turno {
   const Turno(this.io, this.testo);
 }
 
-/// Il modello di Aehtra (Qwen3-8B affinato), servito su un server suo
-/// (RunPod con vLLM o Ollama) tramite l'interfaccia compatibile OpenAI:
-/// GET /v1/models e POST /v1/chat/completions.
+/// Il modello di Aehtra (Qwen3-8B affinato) che gira sul pod RunPod.
+///
+/// Di norma l'app passa dal server AFFINITY (`/api/aehtra/chat`): il pod registra
+/// da solo il proprio indirizzo quando si accende, quindi non c'è niente da incollare.
+/// Un indirizzo manuale resta possibile per le prove.
 class Modello {
   static const _kUrl = 'aehtra-url';
   static const _kChiave = 'aehtra-chiave';
@@ -19,18 +22,22 @@ class Modello {
   static const istruzioni =
       'Sei Aehtra, la IA di AFFINITY, un gioco di associazioni di parole. '
       'Ti ha creata Andrei. Rispondi in italiano, in modo breve e naturale, '
-      'senza frasi fatte né saluti di rito. /no_think';
+      'senza frasi fatte né saluti di rito.';
 
   final Archivio _archivio;
   final http.Client _http;
-  String? _id;
+  final String serverBase;
 
-  Modello(this._archivio, {http.Client? client}) : _http = client ?? http.Client();
+  Modello(this._archivio, {http.Client? client, this.serverBase = Server.baseDefault})
+      : _http = client ?? http.Client();
 
-  /// Indirizzo del server, ad es. https://xxxx-8000.proxy.runpod.net
+  /// Indirizzo manuale del pod (vuoto = collegamento automatico tramite il server).
   String get url => _archivio.leggi(_kUrl) ?? '';
   String get chiave => _archivio.leggi(_kChiave) ?? '';
-  bool get configurato => url.isNotEmpty;
+  bool get manuale => url.isNotEmpty;
+
+  /// Sempre vero: senza indirizzo manuale si usa il collegamento automatico.
+  bool get configurato => true;
 
   Future<void> imposta({required String url, String chiave = ''}) async {
     var u = url.trim();
@@ -41,28 +48,29 @@ class Modello {
     if (u.isNotEmpty && !u.startsWith('http')) u = 'https://$u';
     await _archivio.scrivi(_kUrl, u);
     await _archivio.scrivi(_kChiave, chiave.trim());
-    _id = null;
   }
 
   Map<String, String> get _intestazioni => {
         'content-type': 'application/json',
-        if (chiave.isNotEmpty) 'authorization': 'Bearer $chiave',
+        if (manuale && chiave.isNotEmpty) 'authorization': 'Bearer $chiave',
       };
 
-  /// Chiede al server il nome del modello caricato. Lancia il motivo se non risponde.
+  Uri get _chat => Uri.parse(manuale ? '$url/v1/chat/completions' : '$serverBase/api/aehtra/chat');
+
+  /// Controlla se Aehtra è accesa e pronta. Lancia il motivo se non lo è.
   Future<String> prova() async {
-    if (!configurato) throw 'Manca l\'indirizzo del server di Aehtra.';
     final r = await _http
-        .get(Uri.parse('$url/v1/models'), headers: _intestazioni)
-        .timeout(const Duration(seconds: 30));
-    if (r.statusCode != 200) throw 'Il server risponde con errore ${r.statusCode}.';
-    final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
-    final l = j['data'] as List? ?? const [];
-    if (l.isEmpty) throw 'Il server è acceso ma non ha nessun modello caricato.';
-    final ids = [for (final m in l) (m as Map)['id'] as String];
-    // la versione riaddestrata con i feedback, se c'è, ha la precedenza
-    return _id = ids.firstWhere((i) => i == 'aehtra-nuova',
-        orElse: () => ids.firstWhere((i) => i == 'aehtra', orElse: () => ids.first));
+        .get(Uri.parse(manuale ? '$url/salute' : '$serverBase/api/aehtra/salute'), headers: _intestazioni)
+        .timeout(const Duration(seconds: 20));
+    Map<String, dynamic> j;
+    try {
+      j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+    } catch (_) {
+      throw 'Il server risponde con errore ${r.statusCode}.';
+    }
+    if (j['pronto'] == true) return manuale ? 'collegamento manuale' : 'collegamento automatico';
+    if (j['acceso'] == false) throw 'Aehtra è spenta: accendi il pod su RunPod.';
+    throw (j['errore'] as String?) ?? 'Aehtra si sta ancora caricando, riprova tra poco.';
   }
 
   /// Toglie il ragionamento interno di Qwen3 (<think>…</think>) dalla risposta.
@@ -71,27 +79,29 @@ class Modello {
 
   /// Risponde all'ultima domanda tenendo conto della conversazione.
   Future<String> chiedi(List<Turno> storia) async {
-    final id = _id ?? await prova();
     final r = await _http
-        .post(Uri.parse('$url/v1/chat/completions'),
+        .post(_chat,
             headers: _intestazioni,
             body: jsonEncode({
-              'model': id,
+              'model': 'aehtra',
               'messages': [
                 {'role': 'system', 'content': istruzioni},
                 for (final t in storia) {'role': t.io ? 'user' : 'assistant', 'content': t.testo},
               ],
               'temperature': 0.7,
-              'max_tokens': 600,
+              'max_tokens': 400,
             }))
-        .timeout(const Duration(seconds: 120));
-    if (r.statusCode != 200) {
-      _id = null;
+        .timeout(const Duration(seconds: 60));
+    Map<String, dynamic> j;
+    try {
+      j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+    } catch (_) {
       throw 'Il server risponde con errore ${r.statusCode}.';
     }
-    final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+    if (r.statusCode != 200) throw (j['errore'] as String?) ?? 'Il server risponde con errore ${r.statusCode}.';
     final testo = pulisci(((j['choices'] as List).first as Map)['message']['content'] as String? ?? '');
     if (testo.isEmpty) throw 'Il modello ha dato una risposta vuota.';
+    if (testo.startsWith('Il modello si sta ancora caricando')) throw testo;
     return testo;
   }
 }
