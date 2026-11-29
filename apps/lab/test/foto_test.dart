@@ -1,0 +1,102 @@
+// Scatta foto dell'app in formato iPhone 14 Pro Max (1290x2796).
+// Si lancia con: flutter test --update-goldens test/foto_test.dart
+import 'dart:convert';
+import 'dart:io';
+import 'package:aehtra/main.dart';
+import 'package:aehtra/tema.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _Percorsi extends Fake with MockPlatformInterfaceMixin implements PathProviderPlatform {
+  final String d;
+  _Percorsi(this.d);
+  @override
+  Future<String?> getApplicationSupportPath() async => d;
+  @override
+  Future<String?> getApplicationDocumentsPath() async => d;
+  @override
+  Future<String?> getTemporaryPath() async => d;
+}
+
+Future<void> _font(String famiglia, List<String> file) async {
+  final l = FontLoader(famiglia);
+  var n = 0;
+  for (final f in file) {
+    final x = File(f);
+    if (x.existsSync()) {
+      l.addFont(Future.value(ByteData.view(x.readAsBytesSync().buffer)));
+      n++;
+    }
+  }
+  if (n > 0) await l.load();
+}
+
+void main() {
+  setUpAll(() async {
+    final d = '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts';
+    await _font('Roboto', ['Roboto-Regular.ttf', 'Roboto-Medium.ttf', 'Roboto-Bold.ttf', 'Roboto-Italic.ttf'].map((f) => '$d/$f').toList());
+    await _font('MaterialIcons', ['$d/MaterialIcons-Regular.otf']);
+    await _font('NotoColorEmoji', ['/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf']);
+  });
+
+  testWidgets('foto dell\'app', (tester) async {
+    tester.view.physicalSize = const Size(1290, 2796);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    PathProviderPlatform.instance = _Percorsi(Directory.systemTemp.createTempSync('foto').path);
+    SharedPreferences.setMockInitialValues({
+      'aehtra-qa': jsonEncode([
+        {
+          'q': 'Che cos\'è una rete neurale?',
+          'a': 'È un insieme di nodi collegati che imparano dagli esempi, un po\' come i neuroni del cervello: ogni collegamento si rafforza quando porta alla risposta giusta.'
+        },
+      ]),
+    });
+
+    Future<void> aspetta([int ms = 1500]) async {
+      await tester.runAsync(() => Future<void>.delayed(Duration(milliseconds: ms)));
+      await tester.pump();
+    }
+
+    Future<void> immagini() async {
+      final ctx = tester.element(find.byType(Scaffold).first);
+      await tester.runAsync(() async {
+        for (final p in [kImgSfondo, kImgAehtraViso, kImgPersonaggio('aehtra', 'parla')]) {
+          await precacheImage(AssetImage(p), ctx);
+        }
+      });
+      await tester.pump();
+    }
+
+    Future<void> foto(String nome) =>
+        expectLater(find.byType(MaterialApp), matchesGoldenFile('foto/$nome.png'));
+
+    await tester.runAsync(() async {
+      await tester.pumpWidget(const AehtraApp());
+      await Future<void>.delayed(const Duration(seconds: 2));
+    });
+    await tester.pump();
+    await immagini();
+    await aspetta();
+    await foto('1_avvio_chat');
+
+    await tester.tap(find.text('Che cos\'è una rete neurale?'));
+    await aspetta();
+    await tester.pump(const Duration(milliseconds: 400));
+    await foto('2_risposta');
+
+    await tester.longPress(find.textContaining('nodi collegati'));
+    await tester.pumpAndSettle();
+    await foto('3_tieni_premuto');
+    await tester.tapAt(const Offset(200, 100));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Aehtra').first);
+    await tester.pumpAndSettle();
+    await foto('4_collegamento');
+  });
+}

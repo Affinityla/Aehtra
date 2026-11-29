@@ -13,6 +13,7 @@ final temaAehtra = ThemeData(
   scaffoldBackgroundColor: kSfondo,
   colorScheme: const ColorScheme.dark(primary: kViola, secondary: kOro),
   useMaterial3: true,
+  fontFamilyFallback: const ['NotoColorEmoji'],
 );
 
 /// Immagini (segnaposto ritagliati dal collage di ChatGPT, da sostituire).
