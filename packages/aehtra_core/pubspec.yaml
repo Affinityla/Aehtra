@@ -1,5 +1,5 @@
 name: aehtra_core
-description: Il cervello di Aehtra (memoria, rete linguistica, Maestro, contenuti). Senza schermate, usato dal Lab e in futuro dal Gioco.
+description: Il cervello di Aehtra (modello, memoria, piccola rete, contenuti). Senza schermate, usato dal Lab e in futuro dal Gioco.
 publish_to: none
 version: 0.4.0
 environment:
