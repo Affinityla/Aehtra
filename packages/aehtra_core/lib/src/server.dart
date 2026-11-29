@@ -13,11 +13,14 @@ class Server {
   Uri uri(String percorso) => Uri.parse('$base$percorso');
 
   /// Scarica un indirizzo del server.
-  Future<http.Response> get(String percorso, {Duration attesa = const Duration(seconds: 30)}) =>
-      _http.get(uri(percorso)).timeout(attesa);
+  Future<http.Response> get(String percorso,
+          {Duration attesa = const Duration(seconds: 30), Map<String, String> intestazioni = const {}}) =>
+      _http.get(uri(percorso), headers: intestazioni).timeout(attesa);
 
   /// Manda dati JSON al server.
-  Future<http.Response> post(String percorso, Object dati, {Duration attesa = const Duration(seconds: 30)}) => _http
-      .post(uri(percorso), headers: {'content-type': 'application/json'}, body: jsonEncode(dati))
-      .timeout(attesa);
+  Future<http.Response> post(String percorso, Object dati,
+          {Duration attesa = const Duration(seconds: 30), Map<String, String> intestazioni = const {}}) =>
+      _http
+          .post(uri(percorso), headers: {'content-type': 'application/json', ...intestazioni}, body: jsonEncode(dati))
+          .timeout(attesa);
 }
