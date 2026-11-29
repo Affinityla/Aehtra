@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/material.dart';
@@ -33,12 +34,25 @@ class _PodState extends State<_Pod> {
   String? _errore;
   bool _occupato = false;
   bool _mostraChiave = false;
+  Timer? _debounce;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_chiave.text.trim().isNotEmpty) _leggiStato();
+  }
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _chiave.dispose();
     _http.close();
     super.dispose();
+  }
+
+  void _chiaveCambiata(String _) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 500), _leggiStato);
   }
 
   Future<Map<String, dynamic>?> _chiamata(Uri uri, {bool post = false}) async {
@@ -98,12 +112,42 @@ class _PodState extends State<_Pod> {
       setState(() => _errore = 'Metti prima la chiave admin.');
       return;
     }
-    final accendi = _stato != _StatoPod.acceso;
+    await widget.aehtra.archivio.scrivi(_kChiave, k);
     setState(() {
       _occupato = true;
       _errore = null;
     });
-    final percorso = accendi ? 'pod-accendi' : 'pod-spegni';
+
+    // Non ci si fida di quello che è a schermo (potrebbe non essere mai
+    // stato letto, per esempio se la chiave è stata incollata dopo aver
+    // aperto il pannello): si controlla lo stato vero appena prima di
+    // decidere se accendere o spegnere, così il tasto fa sempre la cosa
+    // giusta anche se il pallino è ancora grigio.
+    final statoJ = await _chiamata(Uri.parse('$_base/api/aehtra/pod-stato-macchina?k=${Uri.encodeComponent(k)}'));
+    if (statoJ == null) {
+      if (mounted) setState(() => _occupato = false);
+      return;
+    }
+    final statoVero = statoJ['stato'] as String?;
+    _statoGrezzo = statoVero;
+    if (mounted) {
+      setState(() => _stato = statoVero == 'RUNNING'
+          ? _StatoPod.acceso
+          : (statoVero == 'EXITED' || statoVero == 'TERMINATED')
+              ? _StatoPod.spento
+              : _StatoPod.transizione);
+    }
+    if (_stato == _StatoPod.transizione) {
+      // Il pod sta già passando da uno stato all'altro: niente da fare,
+      // si aspetta solo che si stabilizzi.
+      if (mounted) setState(() => _occupato = false);
+      Future.delayed(const Duration(seconds: 5), () {
+        if (mounted) _leggiStato(silenzioso: true);
+      });
+      return;
+    }
+
+    final percorso = statoVero == 'RUNNING' ? 'pod-spegni' : 'pod-accendi';
     final j = await _chiamata(Uri.parse('$_base/api/aehtra/$percorso?k=${Uri.encodeComponent(k)}'), post: true);
     if (mounted) setState(() => _occupato = false);
     if (j != null) {
@@ -141,6 +185,7 @@ class _PodState extends State<_Pod> {
             obscureText: !_mostraChiave,
             autocorrect: false,
             enableSuggestions: false,
+            onChanged: _chiaveCambiata,
             onSubmitted: (_) => _leggiStato(),
             decoration: InputDecoration(
               labelText: 'Chiave admin',
