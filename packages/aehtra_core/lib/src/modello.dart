@@ -10,7 +10,7 @@ class Turno {
   const Turno(this.io, this.testo);
 }
 
-/// Il modello di Aehtra (Qwen3-8B affinato) che gira sul pod RunPod.
+/// Il modello linguistico di Aehtra, addestrato e affinato appositamente, che gira sul pod RunPod.
 ///
 /// Di norma l'app passa dal server AFFINITY (`/api/aehtra/chat`): il pod registra
 /// da solo il proprio indirizzo quando si accende, quindi non c'è niente da incollare.
@@ -61,7 +61,7 @@ class Modello {
 
   static const _intestazioniAutomatiche = {'content-type': 'application/json'};
 
-  /// Toglie il ragionamento interno di Qwen3 (<think>…</think>) dalla risposta.
+  /// Toglie il ragionamento interno del modello (<think>…</think>) dalla risposta.
   static String pulisci(String s) =>
       s.replaceAll(RegExp(r'<think>[\s\S]*?</think>'), '').replaceAll(RegExp(r'^[\s\S]*</think>'), '').trim();
 

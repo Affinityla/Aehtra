@@ -11,7 +11,7 @@ import 'server.dart';
 
 /// Da dove arriva una risposta di Aehtra.
 enum Fonte {
-  /// Dal suo modello (Qwen3-8B affinato): la Aehtra vera.
+  /// Dal suo modello linguistico, addestrato appositamente: la Aehtra vera.
   modello,
 
   /// Senza collegamento: una risposta che ricordava.
