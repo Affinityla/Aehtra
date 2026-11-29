@@ -32,6 +32,7 @@ class _PodState extends State<_Pod> {
   String? _statoGrezzo;
   String? _errore;
   bool _occupato = false;
+  bool _mostraChiave = false;
 
   @override
   void dispose() {
@@ -137,14 +138,19 @@ class _PodState extends State<_Pod> {
           const SizedBox(height: 14),
           TextField(
             controller: _chiave,
-            obscureText: true,
+            obscureText: !_mostraChiave,
             autocorrect: false,
+            enableSuggestions: false,
             onSubmitted: (_) => _leggiStato(),
             decoration: InputDecoration(
               labelText: 'Chiave admin',
               filled: true,
               fillColor: kBarra,
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+              suffixIcon: IconButton(
+                icon: Icon(_mostraChiave ? Icons.visibility_off : Icons.visibility, color: Colors.white60),
+                onPressed: () => setState(() => _mostraChiave = !_mostraChiave),
+              ),
             ),
           ),
           const SizedBox(height: 10),
