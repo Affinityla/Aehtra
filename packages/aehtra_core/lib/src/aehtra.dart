@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'archivio.dart';
 import 'contenuti.dart';
+import 'feedback.dart';
 import 'memoria.dart';
 import 'modello.dart';
 import 'nlm.dart';
@@ -40,10 +41,11 @@ class Aehtra {
   final Memoria memoria;
   final Modello modello;
   final Contenuti contenuti;
+  final CodaFeedback feedback;
   Nlm? rete;
   final List<Turno> storia = [];
 
-  Aehtra({required this.memoria, required this.modello, required this.contenuti, this.rete});
+  Aehtra({required this.memoria, required this.modello, required this.contenuti, required this.feedback, this.rete});
 
   /// Prepara Aehtra: [cartella] è dove tenere i file scaricati dal server.
   static Future<Aehtra> avvia(
@@ -53,6 +55,7 @@ class Aehtra {
       memoria: Memoria(archivio),
       modello: Modello(archivio, client: client),
       contenuti: Contenuti(cartella, archivio, s),
+      feedback: CodaFeedback(cartella, archivio, s),
     );
     await a.ricaricaFile();
     return a;
@@ -97,6 +100,7 @@ class Aehtra {
         final a = await modello.chiedi(storia);
         _ricordaTurno(Turno(false, a));
         await memoria.impara(q, a);
+        await feedback.aggiungi({'tipo': 'chat', 'domanda': q, 'risposta': a});
         return Risposta(a, Fonte.modello);
       } catch (e) {
         motivo = e is String ? e : 'Non riesco a raggiungere il server.';
@@ -111,6 +115,19 @@ class Aehtra {
     final f = await parlaDaSola(q);
     if (f != null) return Risposta(f, Fonte.rete);
     return Risposta(motivo, Fonte.nessuna);
+  }
+
+  /// Il padrone conferma che la risposta era giusta: diventa un esempio da imparare.
+  Future<void> conferma(String domanda, String risposta) async {
+    await feedback.aggiungi({'tipo': 'conferma', 'domanda': domanda, 'risposta': risposta});
+    feedback.invia();
+  }
+
+  /// Il padrone corregge una risposta: Aehtra la ricorda subito e la impara alla prossima accensione.
+  Future<void> correggi(String domanda, String risposta, String giusta) async {
+    await memoria.impara(domanda, giusta);
+    await feedback.aggiungi({'tipo': 'correzione', 'domanda': domanda, 'risposta': risposta, 'risposta_giusta': giusta});
+    feedback.invia();
   }
 
   /// La piccola rete compone una frase partendo da una parola della domanda.

@@ -8,10 +8,12 @@ class Msg {
   final String testo;
   final String? nota;
   final bool pensa;
-  Msg(this.io, this.testo, {this.nota, this.pensa = false});
+  /// Per le risposte di Aehtra: la domanda a cui rispondono (serve per correggerle).
+  final String? domanda;
+  Msg(this.io, this.testo, {this.nota, this.pensa = false, this.domanda});
 
   /// Messaggio di Aehtra con la nota giusta secondo da dove arriva la risposta.
-  factory Msg.daRisposta(Risposta r) => Msg(false, r.testo, nota: switch (r.fonte) {
+  factory Msg.daRisposta(Risposta r, String domanda) => Msg(false, r.testo, domanda: domanda, nota: switch (r.fonte) {
         Fonte.memoria => '📴 senza collegamento: ti dico ciò che ricordo',
         Fonte.rete => '📴 senza collegamento: frase della mia piccola rete',
         Fonte.modello || Fonte.nessuna => null,
@@ -20,7 +22,8 @@ class Msg {
 
 class Bolla extends StatelessWidget {
   final Msg msg;
-  const Bolla(this.msg, {super.key});
+  final VoidCallback? onTieniPremuto;
+  const Bolla(this.msg, {super.key, this.onTieniPremuto});
 
   @override
   Widget build(BuildContext context) {
@@ -57,7 +60,7 @@ class Bolla extends StatelessWidget {
           backgroundImage: AssetImage(x.pensa ? kImgPersonaggio('aehtra', 'parla') : kImgAehtraViso),
         ),
       ),
-      Flexible(child: bolla),
+      Flexible(child: GestureDetector(onLongPress: onTieniPremuto, child: bolla)),
     ]);
   }
 }

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 /// Parla con il server di AFFINITY su Cloudflare (oggi solo i contenuti scaricabili).
@@ -14,4 +15,9 @@ class Server {
   /// Scarica un indirizzo del server.
   Future<http.Response> get(String percorso, {Duration attesa = const Duration(seconds: 30)}) =>
       _http.get(uri(percorso)).timeout(attesa);
+
+  /// Manda dati JSON al server.
+  Future<http.Response> post(String percorso, Object dati, {Duration attesa = const Duration(seconds: 30)}) => _http
+      .post(uri(percorso), headers: {'content-type': 'application/json'}, body: jsonEncode(dati))
+      .timeout(attesa);
 }

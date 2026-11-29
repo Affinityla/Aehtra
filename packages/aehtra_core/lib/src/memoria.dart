@@ -87,7 +87,7 @@ class Memoria {
     Coppia? best;
     double bs = 0;
     int bestShared = 0;
-    for (final e in [..._items, ..._base]) {
+    for (final e in [..._items.reversed, ..._base]) {
       final b = _toks(e.q);
       if (b.isEmpty) continue;
       final shared = a.where((x) => b.contains(x)).length;

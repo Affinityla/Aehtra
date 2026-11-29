@@ -7,6 +7,7 @@ library aehtra_core;
 export 'src/aehtra.dart';
 export 'src/archivio.dart';
 export 'src/contenuti.dart';
+export 'src/feedback.dart';
 export 'src/memoria.dart';
 export 'src/modello.dart';
 export 'src/nlm.dart';

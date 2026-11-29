@@ -59,7 +59,10 @@ class Modello {
     final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
     final l = j['data'] as List? ?? const [];
     if (l.isEmpty) throw 'Il server è acceso ma non ha nessun modello caricato.';
-    return _id = (l.first as Map)['id'] as String;
+    final ids = [for (final m in l) (m as Map)['id'] as String];
+    // la versione riaddestrata con i feedback, se c'è, ha la precedenza
+    return _id = ids.firstWhere((i) => i == 'aehtra-nuova',
+        orElse: () => ids.firstWhere((i) => i == 'aehtra', orElse: () => ids.first));
   }
 
   /// Toglie il ragionamento interno di Qwen3 (<think>…</think>) dalla risposta.

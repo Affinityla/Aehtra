@@ -13,15 +13,21 @@ class ServerFinto {
   Map<String, dynamic>? ultima;
   String? auth;
   bool acceso;
+  final ricevuti = <Map<String, dynamic>>[];
   ServerFinto({this.acceso = true});
 
   http.Client get client => MockClient((req) async {
         if (!acceso) throw const SocketException('spento');
         auth = req.headers['authorization'];
+        if (req.url.path == '/api/fb/eventi') {
+          ricevuti.addAll((jsonDecode(req.body) as List).cast<Map<String, dynamic>>());
+          return json({'n': ricevuti.length});
+        }
         if (req.url.path == '/v1/models') {
           return json({
             'data': [
-              {'id': 'aehtra-qwen3-8b'}
+              {'id': 'Qwen3-8B'},
+              {'id': 'aehtra-nuova'}
             ]
           });
         }
@@ -46,6 +52,7 @@ Future<Aehtra> nuova(ServerFinto s, {String url = 'https://pod-8000.proxy.runpod
     memoria: Memoria(arc),
     modello: Modello(arc, client: s.client),
     contenuti: Contenuti(Directory.systemTemp, arc, Server()),
+    feedback: CodaFeedback(Directory.systemTemp.createTempSync('fb'), arc, Server(client: s.client)),
   );
   if (url.isNotEmpty) await a.modello.imposta(url: url, chiave: 'segreta');
   return a;
@@ -78,7 +85,7 @@ void main() {
     expect(msgs.first['role'], 'system');
     expect(msgs.first['content'], contains('Aehtra'));
     expect(msgs.length, 4); // istruzioni + domanda + risposta + domanda
-    expect(s.ultima!['model'], 'aehtra-qwen3-8b');
+    expect(s.ultima!['model'], 'aehtra-nuova');
     expect(s.auth, 'Bearer segreta');
   });
 
@@ -103,5 +110,17 @@ void main() {
   test('una rete con file della misura sbagliata viene rifiutata', () {
     final meta = utf8.encode(jsonEncode({'V': 4, 'C': 2, 'd': 2, 'H': 2, 'vocab': []}));
     expect(Nlm.daFile(meta, Uint8List.fromList([1, 2, 3])), isNull);
+  });
+
+  test('correzioni in coda e poi inviate al server', () async {
+    final s = ServerFinto();
+    final a = await nuova(s);
+    final r = await a.rispondi('Capitale della Francia?');
+    await a.correggi('Capitale della Francia?', r.testo, 'Parigi.');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(s.ricevuti.map((e) => e['tipo']), containsAll(['chat', 'correzione']));
+    expect(s.ricevuti.last['risposta_giusta'], 'Parigi.');
+    expect(await a.feedback.inAttesa(), 0);
+    expect(a.memoria.ricorda('capitale della francia')?.a, 'Parigi.');
   });
 }

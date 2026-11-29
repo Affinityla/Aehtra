@@ -51,6 +51,7 @@ class _ChatPageState extends State<ChatPage> {
     if (!mounted) return;
     setState(() => _aehtra = a);
     _controllaModello();
+    a.feedback.invia();
     a.aggiornaFile().then((n) {
       if (n > 0 && mounted) setState(() => _aggiornati += n);
     });
@@ -77,6 +78,63 @@ class _ChatPageState extends State<ChatPage> {
     if (a == null) return;
     await apriCollegamento(context, a.modello);
     if (mounted) _controllaModello();
+  }
+
+  /// Tieni premuta una risposta: dici ad Aehtra se era giusta o la correggi.
+  Future<void> _valuta(Msg x) async {
+    final a = _aehtra;
+    if (a == null || x.domanda == null) return;
+    HapticFeedback.mediumImpact();
+    final scelta = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: kCarta,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: const Icon(Icons.check_circle_outline, color: kOro),
+            title: const Text('È giusta'),
+            subtitle: const Text('Aehtra la impara alla prossima accensione'),
+            onTap: () => Navigator.pop(c, 'giusta'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.edit_outlined, color: kViola),
+            title: const Text('Correggi'),
+            subtitle: const Text('Scrivi tu la risposta giusta'),
+            onTap: () => Navigator.pop(c, 'correggi'),
+          ),
+        ]),
+      ),
+    );
+    if (!mounted || scelta == null) return;
+    if (scelta == 'giusta') {
+      await a.conferma(x.domanda!, x.testo);
+      _avviso('Segnata come giusta 👍');
+      return;
+    }
+    final ctl = TextEditingController();
+    final giusta = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: kCarta,
+        title: const Text('Risposta giusta'),
+        content: TextField(controller: ctl, autofocus: true, maxLines: 5, minLines: 2,
+            decoration: InputDecoration(hintText: 'Come avrebbe dovuto rispondere?', filled: true, fillColor: kBarra,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Annulla')),
+          FilledButton(onPressed: () => Navigator.pop(c, ctl.text.trim()), child: const Text('Insegna')),
+        ],
+      ),
+    );
+    ctl.dispose();
+    if (!mounted || giusta == null || giusta.isEmpty) return;
+    await a.correggi(x.domanda!, x.testo, giusta);
+    _avviso('Imparato: la prossima volta risponde così');
+  }
+
+  void _avviso(String t) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t), backgroundColor: kBarra));
   }
 
   void _giu() {
@@ -109,7 +167,7 @@ class _ChatPageState extends State<ChatPage> {
     if (!mounted) return;
     setState(() {
       _msgs.removeWhere((x) => x.pensa);
-      _msgs.add(Msg.daRisposta(r));
+      _msgs.add(Msg.daRisposta(r, q));
       _occupata = false;
     });
     _giu();
@@ -151,7 +209,8 @@ class _ChatPageState extends State<ChatPage> {
               controller: _scroll,
               padding: const EdgeInsets.all(14),
               children: [
-                for (final x in _msgs) Bolla(x),
+                for (final x in _msgs)
+                  Bolla(x, onTieniPremuto: x.domanda == null ? null : () => _valuta(x)),
                 if (_mostraSug)
                   Wrap(spacing: 8, runSpacing: 8, children: [
                     for (final s in _sug)
