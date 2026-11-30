@@ -38,7 +38,7 @@ Future<EsitoAccount> accediConGoogle(Server server) async {
       return EsitoAccount(ok: false, errore: 'Il server risponde con errore ${r.statusCode}.');
     }
     if (r.statusCode == 200 && j['ok'] == true) {
-      return EsitoAccount(ok: true, nome: j['nome'] as String?);
+      return EsitoAccount(ok: true, nome: j['nome'] as String?, chiaveAdmin: j['chiaveAdmin'] as String?);
     }
     return EsitoAccount(ok: false, errore: (j['errore'] as String?) ?? 'Errore ${r.statusCode}.');
   } catch (_) {

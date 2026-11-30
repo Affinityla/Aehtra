@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../servizi/avvio.dart';
 import '../tema.dart';
 import 'account.dart';
+import 'admin.dart';
 import 'bolla.dart';
 import 'collegamento.dart';
 import 'pod.dart';
@@ -90,6 +91,12 @@ class _ChatPageState extends State<ChatPage> {
     if (a == null) return;
     final cambiato = await apriAccount(context, a);
     if (mounted && cambiato == true) setState(() {});
+  }
+
+  Future<void> _apriAdmin() async {
+    final a = _aehtra;
+    if (a == null) return;
+    await apriAdmin(context, a);
   }
 
   /// Tieni premuta una risposta: dici ad Aehtra se era giusta o la correggi.
@@ -223,6 +230,14 @@ class _ChatPageState extends State<ChatPage> {
             tooltip: 'Pod',
             onPressed: _apriPod,
           ),
+          // Compare solo a chi ha la chiave admin in archivio: arriva da sola
+          // accedendo con Google con l'account di Andrei (vedi account.dart).
+          if ((_aehtra?.archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty)
+            IconButton(
+              icon: const Icon(Icons.admin_panel_settings, color: kOro),
+              tooltip: 'Admin',
+              onPressed: _apriAdmin,
+            ),
         ],
       ),
       body: Container(

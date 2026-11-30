@@ -82,6 +82,10 @@ class _AccountState extends State<_Account> {
     if (!mounted) return;
     if (r.ok) {
       await widget.aehtra.modello.impostaNomeUtente(r.nome ?? '');
+      // Solo per l'account Google di Andrei: il server la manda solo a lui,
+      // così il pannello admin (e la chiave già pronta nel pannello del pod)
+      // compaiono da soli, senza che nessun altro li veda mai.
+      if (r.chiaveAdmin != null) await widget.aehtra.archivio.scrivi('pod-chiave-admin', r.chiaveAdmin!);
       setState(() => _esito = '✅ Fatto, ciao ${r.nome}!');
       await Future.delayed(const Duration(milliseconds: 700));
       if (mounted) Navigator.pop(context, true);

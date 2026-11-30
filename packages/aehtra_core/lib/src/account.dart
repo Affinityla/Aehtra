@@ -6,7 +6,10 @@ class EsitoAccount {
   final bool ok;
   final String? nome;
   final String? errore;
-  const EsitoAccount({required this.ok, this.nome, this.errore});
+  /// Presente solo per chi accede con l'account Google di Andrei (vedi
+  /// accediConGoogle nell'app Lab): sblocca il pannello admin.
+  final String? chiaveAdmin;
+  const EsitoAccount({required this.ok, this.nome, this.errore, this.chiaveAdmin});
 }
 
 /// Registra un nome nuovo, o verifica la password di uno già registrato.
