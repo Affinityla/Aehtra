@@ -1,5 +1,8 @@
+import 'dart:io' show Platform;
+
 import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/material.dart';
+import '../servizi/google_account.dart';
 import '../tema.dart';
 
 /// Pannello "chi sei": facoltativo. Se ti registri, Aehtra impara il tuo nome
@@ -70,6 +73,27 @@ class _AccountState extends State<_Account> {
     });
   }
 
+  Future<void> _conGoogle() async {
+    setState(() {
+      _occupata = true;
+      _esito = 'Accesso con Google…';
+    });
+    final r = await accediConGoogle(Server(base: widget.aehtra.modello.serverBase));
+    if (!mounted) return;
+    if (r.ok) {
+      await widget.aehtra.modello.impostaNomeUtente(r.nome ?? '');
+      setState(() => _esito = '✅ Fatto, ciao ${r.nome}!');
+      await Future.delayed(const Duration(milliseconds: 700));
+      if (mounted) Navigator.pop(context, true);
+      return;
+    }
+    setState(() {
+      // Se l'utente ha solo annullato la scelta dell'account, niente messaggio d'errore.
+      if (r.errore != null) _esito = '❌ ${r.errore}';
+      _occupata = false;
+    });
+  }
+
   Future<void> _esci() async {
     await widget.aehtra.modello.dimenticaNomeUtente();
     if (mounted) Navigator.pop(context, true);
@@ -122,6 +146,14 @@ class _AccountState extends State<_Account> {
               ),
             ),
           ]),
+          if (Platform.isIOS) ...[
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: _occupata ? null : _conGoogle,
+              icon: const Icon(Icons.login),
+              label: const Text('Accedi con Google'),
+            ),
+          ],
         ],
         if (_esito != null) ...[
           const SizedBox(height: 12),

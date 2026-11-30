@@ -73,6 +73,13 @@ jobs:
         run: /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Aehtra" ios/Runner/Info.plist
       - name: Collega Firebase (notifiche push)
         run: cp firebase/GoogleService-Info.plist ios/Runner/GoogleService-Info.plist
+      - name: Schema URL per "Accedi con Google"
+        run: |
+          REVERSED=$(/usr/libexec/PlistBuddy -c "Print :REVERSED_CLIENT_ID" firebase/GoogleService-Info.plist)
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0 dict" ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string $REVERSED" ios/Runner/Info.plist
       - run: flutter pub get
       - name: Icona e schermata di avvio
         run: |
