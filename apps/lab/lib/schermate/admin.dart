@@ -2,13 +2,15 @@ import 'dart:convert';
 
 import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import '../tema.dart';
 
 /// Pannello admin dell'app Aehtra Lab: visibile solo a chi ha la chiave admin
 /// in archivio (arriva da sola accedendo con Google col tuo account, vedi
-/// schermate/account.dart). Mostra account registrati, stato
-/// dell'addestramento di Aehtra e stato del pod, tutto in un colpo solo.
+/// schermate/account.dart). Diviso in schede (Pod, Addestramento, Sicurezza,
+/// Utenti) invece di un unico elenco lunghissimo, perché con tutte le voci
+/// aggiunte nel tempo uno scroll solo era diventato confusionario.
 Future<void> apriAdmin(BuildContext context, Aehtra aehtra) => showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -23,8 +25,9 @@ class _Admin extends StatefulWidget {
   State<_Admin> createState() => _AdminState();
 }
 
-class _AdminState extends State<_Admin> {
+class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   final _http = http.Client();
+  late final TabController _tab;
   Map<String, dynamic>? _dati;
   List<dynamic> _feedback = const [];
   String? _errore;
@@ -33,12 +36,14 @@ class _AdminState extends State<_Admin> {
   @override
   void initState() {
     super.initState();
+    _tab = TabController(length: 4, vsync: this);
     _carica();
   }
 
   @override
   void dispose() {
     _http.close();
+    _tab.dispose();
     super.dispose();
   }
 
@@ -265,6 +270,28 @@ class _AdminState extends State<_Admin> {
     if (corpo != null) await _azioneChiave(corpo);
   }
 
+  /// Copia un riepilogo testuale del pannello negli appunti, per incollarlo
+  /// rapidamente in chat quando serve aiuto su un problema.
+  Future<void> _copiaTutto() async {
+    final d = _dati;
+    if (d == null) return;
+    final addestramento = d['addestramento'] as Map<String, dynamic>?;
+    final pod = d['pod'] as Map<String, dynamic>?;
+    final macchina = d['macchina'] as Map<String, dynamic>?;
+    final sicurezza = d['sicurezza'] as Map<String, dynamic>?;
+    final account = (d['account'] as List?) ?? const [];
+    final testo = StringBuffer()
+      ..writeln('Pannello admin Aehtra — ${_data(DateTime.now().millisecondsSinceEpoch)}')
+      ..writeln('Pod: ${macchina?['stato'] ?? '—'} · ultimo uso in chat: ${_data(pod?['ultimoUsoChat'])}')
+      ..writeln(
+          'Addestramento: ${addestramento?['riaddestramenti'] ?? 0} riaddestramenti (ultimo ${_data(addestramento?['riaddestramentoData'])}), ${addestramento?['correzioniNonIncorporate'] ?? 0} correzioni non ancora incorporate')
+      ..writeln('Sicurezza: ${sicurezza?['nomeRedattoTotale'] ?? 0} redazioni del nome del creatore')
+      ..writeln('Account registrati: ${account.length}');
+    await Clipboard.setData(ClipboardData(text: testo.toString()));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Riepilogo copiato negli appunti.')));
+  }
+
   Widget _chiaveRiga(Map c) {
     final scadenzaMs = c['scadenza'] as num?;
     final ora = DateTime.now().millisecondsSinceEpoch;
@@ -324,6 +351,54 @@ class _AdminState extends State<_Admin> {
     );
   }
 
+  Widget _domandaRiga(Map q) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(children: [
+          Expanded(child: Text((q['domanda'] as String?) ?? '', style: const TextStyle(color: Colors.white70, fontSize: 12))),
+          Text('×${q['volte'] ?? 0}', style: const TextStyle(color: Colors.white38, fontSize: 11, fontWeight: FontWeight.w700)),
+        ]),
+      );
+
+  Widget _accessoRiga(Map a) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(children: [
+          const Icon(Icons.login, size: 13, color: Colors.white38),
+          const SizedBox(width: 6),
+          Expanded(child: Text((a['dispositivo'] as String?) ?? '?', style: const TextStyle(color: Colors.white70, fontSize: 12))),
+          Text(_data(a['quando']), style: const TextStyle(color: Colors.white38, fontSize: 11)),
+        ]),
+      );
+
+  /// Quante nuove registrazioni (password + Google insieme) ci sono state
+  /// per ciascuno degli ultimi 7 giorni, solo contando le date che gli
+  /// account hanno davvero.
+  List<MapEntry<DateTime, int>> _registrazioniPerGiorno(List account) {
+    final oggi = DateTime.now();
+    final giorni = List.generate(7, (i) => DateTime(oggi.year, oggi.month, oggi.day).subtract(Duration(days: 6 - i)));
+    final conteggi = {for (final g in giorni) g: 0};
+    for (final a in account.whereType<Map>()) {
+      final creato = a['creato'] as num?;
+      if (creato == null) continue;
+      final d = DateTime.fromMillisecondsSinceEpoch(creato.toInt());
+      final giorno = DateTime(d.year, d.month, d.day);
+      if (conteggi.containsKey(giorno)) conteggi[giorno] = conteggi[giorno]! + 1;
+    }
+    return conteggi.entries.toList();
+  }
+
+  Widget _registrazioniGrafico(List account) {
+    const giorni = ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'];
+    return Row(children: [
+      for (final e in _registrazioniPerGiorno(account))
+        Expanded(
+          child: Column(children: [
+            Text('${e.value}', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
+            Text(giorni[e.key.weekday - 1], style: const TextStyle(color: Colors.white38, fontSize: 10)),
+          ]),
+        ),
+    ]);
+  }
+
   String _data(Object? v) {
     if (v == null) return '—';
     try {
@@ -338,8 +413,8 @@ class _AdminState extends State<_Admin> {
   Widget _titolo(String t, {Widget? extra}) => Padding(
         padding: const EdgeInsets.only(top: 14, bottom: 6),
         child: Row(children: [
-          Text(t, style: const TextStyle(color: kOro, fontWeight: FontWeight.w700, fontSize: 15)),
-          if (extra != null) ...[const SizedBox(width: 8), extra],
+          Expanded(child: Text(t, style: const TextStyle(color: kOro, fontWeight: FontWeight.w700, fontSize: 15))),
+          if (extra != null) extra,
         ]),
       );
 
@@ -392,17 +467,11 @@ class _AdminState extends State<_Admin> {
         ]),
       );
 
-  @override
-  Widget build(BuildContext context) {
-    final d = _dati;
-    final addestramento = d?['addestramento'] as Map<String, dynamic>?;
-    final pod = d?['pod'] as Map<String, dynamic>?;
-    final macchina = d?['macchina'] as Map<String, dynamic>?;
-    final account = (d?['account'] as List?) ?? const [];
-    final sicurezza = d?['sicurezza'] as Map<String, dynamic>?;
-    final chiavi = (d?['chiavi'] as List?) ?? const [];
-    final storico = (d?['storico'] as List?) ?? const [];
-    final manutenzione = (d?['manutenzione'] as String?) ?? '';
+  Widget _tabPod(Map<String, dynamic> d) {
+    final pod = d['pod'] as Map<String, dynamic>?;
+    final macchina = d['macchina'] as Map<String, dynamic>?;
+    final storico = (d['storico'] as List?) ?? const [];
+    final manutenzione = (d['manutenzione'] as String?) ?? '';
     // Se la voce più recente dello storico è un'accensione (e il pod risulta
     // ancora acceso ora), è acceso ininterrottamente da quel momento: se sono
     // già parecchie ore, vale la pena avvisare per non lasciarlo acceso a
@@ -412,15 +481,149 @@ class _AdminState extends State<_Admin> {
       final quando = (storico.first as Map)['quando'] as num?;
       if (quando != null) accesoDa = DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(quando.toInt()));
     }
+    return ListView(children: [
+      _titolo('Stato', extra: _pallino(_coloreStato(macchina?['stato'] as String?))),
+      _riga('Macchina', (macchina?['stato'] as String?) ?? '—'),
+      _riga('Ultimo uso in chat', _data(pod?['ultimoUsoChat'])),
+      _riga('Ultimo avvio richiesto', _data(pod?['ultimoAvvioRichiesto'])),
+      if (accesoDa != null && accesoDa.inHours >= 3)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            '⚠️ Acceso ininterrottamente da ${accesoDa.inHours}h: controlla se serve ancora.',
+            style: const TextStyle(color: Colors.orangeAccent, fontSize: 12),
+          ),
+        ),
+      _titolo('Manutenzione'),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton(
+          onPressed: () => _dialogoManutenzione(manutenzione),
+          child: Text(manutenzione.isEmpty ? 'Attiva manutenzione' : 'Modifica/disattiva', style: const TextStyle(fontSize: 12)),
+        ),
+      ),
+      if (manutenzione.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text('In manutenzione: "$manutenzione"', style: const TextStyle(color: Colors.orangeAccent, fontSize: 12)),
+        ),
+      if (storico.isNotEmpty) ...[
+        _titolo('Storico accensioni/spegnimenti'),
+        for (final s in storico.take(12).whereType<Map>()) _storicoRiga(s),
+      ],
+    ]);
+  }
 
+  Widget _tabAddestramento(Map<String, dynamic> d) {
+    final addestramento = d['addestramento'] as Map<String, dynamic>?;
+    final domande = (addestramento?['domandeFrequenti'] as List?) ?? const [];
+    return ListView(children: [
+      _titolo('Azioni dirette'),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton(
+          onPressed: _forzaRiaddestramento,
+          child: const Text('Avvia riaddestramento ora', style: TextStyle(fontSize: 12)),
+        ),
+      ),
+      _titolo('Statistiche'),
+      _riga('Lezioni totali', '${addestramento?['lezioniTotali'] ?? 0}'),
+      _riga('Insegnate da Andrei', '${addestramento?['insegnateDaAndrei'] ?? 0}'),
+      _riga('Scambi in chat', '${addestramento?['chatEventi'] ?? 0}'),
+      _riga('Enigmi dal gioco', '${addestramento?['giocoEnigmi'] ?? 0}'),
+      _riga('Riaddestramenti (LoRA)', '${addestramento?['riaddestramenti'] ?? 0}'),
+      _riga('Ultimo riaddestramento', _data(addestramento?['riaddestramentoData'])),
+      _riga('Correzioni non ancora incorporate', '${addestramento?['correzioniNonIncorporate'] ?? 0}'),
+      if (domande.isNotEmpty) ...[
+        _titolo('Domande più frequenti'),
+        for (final q in domande.whereType<Map>()) _domandaRiga(q),
+      ],
+    ]);
+  }
+
+  Widget _tabSicurezza(Map<String, dynamic> d) {
+    final sicurezza = d['sicurezza'] as Map<String, dynamic>?;
+    final chiavi = (d['chiavi'] as List?) ?? const [];
+    final accessi = (d['accessiAdmin'] as List?) ?? const [];
+    return ListView(children: [
+      _titolo('Rete di sicurezza'),
+      _riga('Redazioni nome creatore', '${sicurezza?['nomeRedattoTotale'] ?? 0}'),
+      _riga('Ultima redazione', _data(sicurezza?['nomeRedattoData'])),
+      _titolo(
+        'Chiavi API',
+        extra: IconButton(
+          onPressed: () => _dialogoChiave(),
+          icon: const Icon(Icons.add_circle_outline, color: Colors.white60, size: 20),
+          tooltip: 'Aggiungi chiave',
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(),
+        ),
+      ),
+      if (chiavi.isEmpty)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 6),
+          child: Text('Nessuna chiave registrata ancora.', style: TextStyle(color: Colors.white60, fontSize: 13)),
+        ),
+      for (final c in chiavi.whereType<Map>()) _chiaveRiga(c),
+      if (accessi.isNotEmpty) ...[
+        _titolo('Ultimi accessi al pannello'),
+        for (final a in accessi.take(10).whereType<Map>()) _accessoRiga(a),
+      ],
+    ]);
+  }
+
+  Widget _tabUtenti(Map<String, dynamic> d) {
+    final account = (d['account'] as List?) ?? const [];
+    return ListView(children: [
+      _titolo('Nuove registrazioni (ultimi 7 giorni)'),
+      _registrazioniGrafico(account),
+      _titolo('Account registrati (${account.length})'),
+      if (account.isEmpty)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 6),
+          child: Text('Nessuno si è ancora registrato.', style: TextStyle(color: Colors.white60, fontSize: 13)),
+        ),
+      for (final a in account.whereType<Map>())
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(children: [
+            Icon(a['tipo'] == 'google' ? Icons.account_circle : Icons.badge, size: 16, color: Colors.white38),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '${a['nome']}${a['email'] != null && (a['email'] as String).isNotEmpty ? ' · ${a['email']}' : ''}',
+                style: const TextStyle(color: Colors.white, fontSize: 13),
+              ),
+            ),
+            Text(_data(a['creato']), style: const TextStyle(color: Colors.white38, fontSize: 12)),
+          ]),
+        ),
+      _titolo('Feedback ricevuti da Aehtra'),
+      if (_feedback.isEmpty)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 6),
+          child: Text('Nessun feedback ancora arrivato.', style: TextStyle(color: Colors.white60, fontSize: 13)),
+        ),
+      for (final e in _feedback.whereType<Map>()) _feedbackRiga(e),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _dati;
     return Padding(
       padding: EdgeInsets.fromLTRB(18, 18, 18, 18 + MediaQuery.of(context).viewInsets.bottom),
       child: SizedBox(
-        height: MediaQuery.of(context).size.height * 0.8,
+        height: MediaQuery.of(context).size.height * 0.85,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
             const Expanded(
               child: Text('Pannello admin', style: TextStyle(color: kOro, fontSize: 18, fontWeight: FontWeight.w700)),
+            ),
+            IconButton(
+              onPressed: d == null ? null : _copiaTutto,
+              icon: const Icon(Icons.copy_all, color: Colors.white60),
+              tooltip: 'Copia tutto',
             ),
             IconButton(onPressed: _carico ? null : _carica, icon: const Icon(Icons.refresh, color: Colors.white60)),
           ]),
@@ -431,109 +634,29 @@ class _AdminState extends State<_Admin> {
               padding: const EdgeInsets.symmetric(vertical: 12),
               child: Text('❌ $_errore', style: const TextStyle(color: Colors.white70, fontSize: 13)),
             ),
-          if (d != null)
+          if (d != null) ...[
+            TabBar(
+              controller: _tab,
+              isScrollable: true,
+              labelColor: kOro,
+              unselectedLabelColor: Colors.white60,
+              indicatorColor: kOro,
+              tabs: const [
+                Tab(text: 'Pod'),
+                Tab(text: 'Addestramento'),
+                Tab(text: 'Sicurezza'),
+                Tab(text: 'Utenti'),
+              ],
+            ),
             Expanded(
-              child: ListView(children: [
-                _titolo('Azioni dirette'),
-                Row(children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: _forzaRiaddestramento,
-                      child: const Text('Avvia riaddestramento ora', style: TextStyle(fontSize: 12)),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => _dialogoManutenzione(manutenzione),
-                      child: Text(manutenzione.isEmpty ? 'Attiva manutenzione' : 'Manutenzione attiva', style: const TextStyle(fontSize: 12)),
-                    ),
-                  ),
-                ]),
-                if (manutenzione.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text('In manutenzione: "$manutenzione"', style: const TextStyle(color: Colors.orangeAccent, fontSize: 12)),
-                  ),
-                _titolo('Pod', extra: _pallino(_coloreStato(macchina?['stato'] as String?))),
-                _riga('Macchina', (macchina?['stato'] as String?) ?? '—'),
-                _riga('Ultimo uso in chat', _data(pod?['ultimoUsoChat'])),
-                _riga('Ultimo avvio richiesto', _data(pod?['ultimoAvvioRichiesto'])),
-                if (accesoDa != null && accesoDa.inHours >= 3)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      '⚠️ Acceso ininterrottamente da ${accesoDa.inHours}h: controlla se serve ancora.',
-                      style: const TextStyle(color: Colors.orangeAccent, fontSize: 12),
-                    ),
-                  ),
-                if (storico.isNotEmpty) ...[
-                  const Padding(
-                    padding: EdgeInsets.only(top: 8, bottom: 2),
-                    child: Text('Storico accensioni/spegnimenti', style: TextStyle(color: Colors.white60, fontSize: 12, fontWeight: FontWeight.w600)),
-                  ),
-                  for (final s in storico.take(8).whereType<Map>()) _storicoRiga(s),
-                ],
-                _titolo('Addestramento di Aehtra'),
-                _riga('Lezioni totali', '${addestramento?['lezioniTotali'] ?? 0}'),
-                _riga('Insegnate da Andrei', '${addestramento?['insegnateDaAndrei'] ?? 0}'),
-                _riga('Scambi in chat', '${addestramento?['chatEventi'] ?? 0}'),
-                _riga('Enigmi dal gioco', '${addestramento?['giocoEnigmi'] ?? 0}'),
-                _riga('Riaddestramenti (LoRA)', '${addestramento?['riaddestramenti'] ?? 0}'),
-                _riga('Ultimo riaddestramento', _data(addestramento?['riaddestramentoData'])),
-                _riga('Correzioni non ancora incorporate', '${addestramento?['correzioniNonIncorporate'] ?? 0}'),
-                _titolo('Sicurezza'),
-                _riga('Redazioni nome creatore', '${sicurezza?['nomeRedattoTotale'] ?? 0}'),
-                _riga('Ultima redazione', _data(sicurezza?['nomeRedattoData'])),
-                Row(children: [
-                  const Expanded(
-                    child: Padding(
-                      padding: EdgeInsets.only(top: 8),
-                      child: Text('Chiavi API', style: TextStyle(color: kOro, fontWeight: FontWeight.w700, fontSize: 15)),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => _dialogoChiave(),
-                    icon: const Icon(Icons.add_circle_outline, color: Colors.white60),
-                    tooltip: 'Aggiungi chiave',
-                  ),
-                ]),
-                if (chiavi.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 6),
-                    child: Text('Nessuna chiave registrata ancora.', style: TextStyle(color: Colors.white60, fontSize: 13)),
-                  ),
-                for (final c in chiavi.whereType<Map>()) _chiaveRiga(c),
-                _titolo('Account registrati (${account.length})'),
-                if (account.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 6),
-                    child: Text('Nessuno si è ancora registrato.', style: TextStyle(color: Colors.white60, fontSize: 13)),
-                  ),
-                for (final a in account)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(children: [
-                      Icon(a['tipo'] == 'google' ? Icons.account_circle : Icons.badge, size: 16, color: Colors.white38),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          '${a['nome']}${a['email'] != null && (a['email'] as String).isNotEmpty ? ' · ${a['email']}' : ''}',
-                          style: const TextStyle(color: Colors.white, fontSize: 13),
-                        ),
-                      ),
-                      Text(_data(a['creato']), style: const TextStyle(color: Colors.white38, fontSize: 12)),
-                    ]),
-                  ),
-                _titolo('Feedback ricevuti da Aehtra'),
-                if (_feedback.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 6),
-                    child: Text('Nessun feedback ancora arrivato.', style: TextStyle(color: Colors.white60, fontSize: 13)),
-                  ),
-                for (final e in _feedback.whereType<Map>()) _feedbackRiga(e),
+              child: TabBarView(controller: _tab, children: [
+                _tabPod(d),
+                _tabAddestramento(d),
+                _tabSicurezza(d),
+                _tabUtenti(d),
               ]),
             ),
+          ],
           const SizedBox(height: 6),
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Chiudi')),
         ]),
