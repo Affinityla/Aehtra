@@ -61,14 +61,26 @@ class Lettore {
   void Function()? onCambio;
 
   /// Divide il testo in frasi brevi (al massimo ~300 caratteri ciascuna).
-  static List<String> frasi(String testo) {
+  /// Con [primaCorta] il primo pezzo resta breve (frase da sola, spezzata
+  /// alla prima virgola se lunga): così la voce parte prima.
+  static List<String> frasi(String testo, {bool primaCorta = false}) {
     final pulito = testo
         .replaceAll(RegExp(r'[*_#`>]'), '')
         .replaceAll(RegExp(r'\[([^\]]*)\]\([^)]*\)'), r'$1')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
-    final pezzi = RegExp(r'[^.!?…]+[.!?…]+["»”]?|[^.!?…]+$').allMatches(pulito).map((m) => m[0]!.trim());
+    final pezzi = RegExp(r'[^.!?…]+[.!?…]+["»”]?|[^.!?…]+$').allMatches(pulito).map((m) => m[0]!.trim()).toList();
     final out = <String>[];
+    if (primaCorta && pezzi.isNotEmpty) {
+      final p = pezzi.removeAt(0);
+      final virgola = p.length > 90 ? p.indexOf(RegExp(r'[,;:]\s'), 20) : -1;
+      if (virgola > 0 && virgola < p.length - 15) {
+        out.add(p.substring(0, virgola + 1).trim());
+        pezzi.insert(0, p.substring(virgola + 1).trim());
+      } else {
+        out.add(p);
+      }
+    }
     var corrente = '';
     for (final p in pezzi) {
       if (p.isEmpty) continue;
@@ -127,11 +139,13 @@ class Lettore {
       final m = RegExp(r'[.!?…]["»”)]?\s').allMatches(nuovo);
       if (m.isEmpty) return;
       fine = m.last.end;
-      if (fine < 40 && !nuovo.contains('\n')) return; // aspetta un pezzo più lungo all'inizio
+      if (fine < 12 && !nuovo.contains('\n')) return; // evita di partire con "Ok." da solo
     }
     final pezzo = nuovo.substring(0, fine);
+    final prima = _consumato == 0;
     _consumato += fine;
-    _coda.addAll(frasi(pezzo).map(_Frase.new));
+    _coda.addAll(frasi(pezzo, primaCorta: prima).map(_Frase.new));
+    _prepara();
     _segnala();
   }
 
@@ -142,6 +156,14 @@ class Lettore {
     _chiusa = true;
     _segnala();
     return _finito?.future ?? Future.value(null);
+  }
+
+  /// Chiede subito al server l'audio delle prossime frasi in coda: il pod le
+  /// genera una dopo l'altra mentre la precedente sta suonando.
+  void _prepara() {
+    for (final f in _coda.take(2)) {
+      f.audio ??= _modello.parla(f.testo);
+    }
   }
 
   void _segnala() {
@@ -164,8 +186,8 @@ class Lettore {
         final frase = _coda.removeAt(0);
         final audio = await (frase.audio ??= _modello.parla(frase.testo));
         if (giro != _giro) break;
-        // mentre questa suona, si prepara già la successiva
-        if (_coda.isNotEmpty) _coda.first.audio ??= _modello.parla(_coda.first.testo);
+        // mentre questa suona, si preparano già le successive
+        _prepara();
         // Su iOS il lettore deve riconoscere il formato: con i byte grezzi
         // non suonava nulla. Ogni frase va in un file .wav temporaneo.
         final file = await _fileTemporaneo(i++ % 3);
