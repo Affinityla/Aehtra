@@ -12,6 +12,7 @@ http.Response json(Object o, [int stato = 200]) => http.Response.bytes(utf8.enco
 class ServerFinto {
   Map<String, dynamic>? ultima;
   String? auth;
+  String? sessioneRicevuta;
   bool acceso;
   bool podAcceso = true;
   String? percorso;
@@ -22,6 +23,7 @@ class ServerFinto {
   http.Client get client => MockClient((req) async {
         if (!acceso) throw const SocketException('spento');
         auth = req.headers['authorization'];
+        sessioneRicevuta = req.headers['x-aehtra-sessione'];
         if (req.url.path == '/api/fb/eventi') {
           ricevuti.addAll((jsonDecode(req.body) as List).cast<Map<String, dynamic>>());
           return json({'n': ricevuti.length});
@@ -117,6 +119,16 @@ void main() {
     final r = await a.rispondi('Ciao');
     expect(r.fonte, Fonte.modello);
     expect(s.percorso, '/api/aehtra/chat');
+  });
+
+  test('senza sessione non manda l\'header; con una sessione impostata, sì', () async {
+    final s = ServerFinto();
+    final a = await nuova(s, url: '');
+    await a.rispondi('Ciao');
+    expect(s.sessioneRicevuta, isNull);
+    await a.modello.impostaSessione('abc123');
+    await a.rispondi('Ciao di nuovo');
+    expect(s.sessioneRicevuta, 'abc123');
   });
 
   test('pod spento: lo dice e risponde senza modello', () async {

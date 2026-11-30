@@ -9,7 +9,10 @@ class EsitoAccount {
   /// Presente solo per chi accede con l'account Google di Andrei (vedi
   /// accediConGoogle nell'app Lab): sblocca il pannello admin.
   final String? chiaveAdmin;
-  const EsitoAccount({required this.ok, this.nome, this.errore, this.chiaveAdmin});
+  /// La sessione che fa da "lasciapassare" per far accendere il pod da una
+  /// chat (vedi Modello.sessione): da salvare con Modello.impostaSessione.
+  final String? sessione;
+  const EsitoAccount({required this.ok, this.nome, this.errore, this.chiaveAdmin, this.sessione});
 }
 
 /// Registra un nome nuovo, o verifica la password di uno già registrato.
@@ -33,7 +36,7 @@ Future<EsitoAccount> registratiOAccedi(
       return EsitoAccount(ok: false, errore: 'Il server risponde con errore ${r.statusCode}.');
     }
     if (r.statusCode == 200 && j['ok'] == true) {
-      return EsitoAccount(ok: true, nome: j['nome'] as String?);
+      return EsitoAccount(ok: true, nome: j['nome'] as String?, sessione: j['sessione'] as String?);
     }
     return EsitoAccount(ok: false, errore: (j['errore'] as String?) ?? 'Errore ${r.statusCode}.');
   } catch (_) {

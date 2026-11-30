@@ -22,6 +22,7 @@ class Modello {
   static const _kUrl = 'aehtra-url';
   static const _kChiave = 'aehtra-chiave';
   static const _kNomeUtente = 'aehtra-nome-utente';
+  static const _kSessione = 'aehtra-sessione';
 
   static const istruzioni =
       'Sei Aehtra, la IA di AFFINITY, un gioco di associazioni di parole. '
@@ -63,6 +64,14 @@ class Modello {
   Future<void> impostaNomeUtente(String nome) => _archivio.scrivi(_kNomeUtente, nome);
   Future<void> dimenticaNomeUtente() => _archivio.scrivi(_kNomeUtente, '');
 
+  /// Sessione dell'account Aehtra Lab (vedi account.dart): senza, si resta
+  /// anonimi e si può comunque chattare se il pod è già acceso, ma solo chi
+  /// ha questa sessione può far partire l'accensione da una chat (decisione
+  /// di Andrei, 30/11/2026).
+  String get sessione => _archivio.leggi(_kSessione) ?? '';
+  Future<void> impostaSessione(String sessione) => _archivio.scrivi(_kSessione, sessione);
+  Future<void> dimenticaSessione() => _archivio.scrivi(_kSessione, '');
+
   Future<void> imposta({required String url, String chiave = ''}) async {
     var u = url.trim();
     while (u.endsWith('/')) {
@@ -79,7 +88,12 @@ class Modello {
         if (chiave.isNotEmpty) 'authorization': 'Bearer $chiave',
       };
 
-  static const _intestazioniAutomatiche = {'content-type': 'application/json'};
+  /// Porta la sessione (se c'è) sul collegamento automatico: è quella che
+  /// /api/aehtra/chat controlla prima di accendere il pod da una chat.
+  Map<String, String> get _intestazioniAutomatiche => {
+        'content-type': 'application/json',
+        if (sessione.isNotEmpty) 'x-aehtra-sessione': sessione,
+      };
 
   /// Toglie il ragionamento interno del modello (<think>…</think>) dalla risposta.
   static String pulisci(String s) =>

@@ -60,6 +60,7 @@ class _AccountState extends State<_Account> {
     if (!mounted) return;
     if (r.ok) {
       await widget.aehtra.modello.impostaNomeUtente(r.nome ?? nome);
+      if (r.sessione != null) await widget.aehtra.modello.impostaSessione(r.sessione!);
       setState(() => _esito = '✅ Fatto, ciao ${r.nome ?? nome}!');
       if (mounted) {
         await Future.delayed(const Duration(milliseconds: 700));
@@ -82,6 +83,7 @@ class _AccountState extends State<_Account> {
     if (!mounted) return;
     if (r.ok) {
       await widget.aehtra.modello.impostaNomeUtente(r.nome ?? '');
+      if (r.sessione != null) await widget.aehtra.modello.impostaSessione(r.sessione!);
       // Solo per l'account Google di Andrei: il server la manda solo a lui,
       // così il pannello admin (e la chiave già pronta nel pannello del pod)
       // compaiono da soli, senza che nessun altro li veda mai.
@@ -100,6 +102,7 @@ class _AccountState extends State<_Account> {
 
   Future<void> _esci() async {
     await widget.aehtra.modello.dimenticaNomeUtente();
+    await widget.aehtra.modello.dimenticaSessione();
     if (mounted) Navigator.pop(context, true);
   }
 
