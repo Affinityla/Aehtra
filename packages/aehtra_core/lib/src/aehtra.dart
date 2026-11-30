@@ -110,11 +110,17 @@ class Aehtra {
         cronometro.stop();
         _ricordaTurno(Turno(false, a));
         await memoria.impara(q, a);
+        // Qualche scambio precedente (idea "replay conversazione intera"): dà
+        // un minimo di contesto al pannello admin oltre alla domanda/risposta
+        // isolata, senza mandare tutta la cronologia a ogni messaggio.
+        final precedenti = storia.length > 2 ? storia.sublist(0, storia.length - 2) : const <Turno>[];
+        final cronologia = precedenti.length > 6 ? precedenti.sublist(precedenti.length - 6) : precedenti;
         await feedback.aggiungi({
           'tipo': 'chat',
           'domanda': q,
           'risposta': a,
           'latenzaMs': cronometro.elapsedMilliseconds,
+          if (cronologia.isNotEmpty) 'cronologia': cronologia.map((t) => {'io': t.io, 'testo': t.testo}).toList(),
         });
         return Risposta(a, Fonte.modello);
       } catch (e) {

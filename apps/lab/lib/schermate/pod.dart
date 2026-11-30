@@ -148,7 +148,8 @@ class _PodState extends State<_Pod> {
     }
 
     final percorso = statoVero == 'RUNNING' ? 'pod-spegni' : 'pod-accendi';
-    final j = await _chiamata(Uri.parse('$_base/api/aehtra/$percorso?k=${Uri.encodeComponent(k)}'), post: true);
+    final chi = Uri.encodeComponent(widget.aehtra.modello.nomeUtente);
+    final j = await _chiamata(Uri.parse('$_base/api/aehtra/$percorso?k=${Uri.encodeComponent(k)}&chi=$chi'), post: true);
     if (mounted) setState(() => _occupato = false);
     if (j != null) {
       Future.delayed(const Duration(seconds: 3), () {

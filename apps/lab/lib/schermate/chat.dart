@@ -1,6 +1,7 @@
 import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../main.dart' show aehtraGlobale;
 import '../servizi/avvio.dart';
 import '../tema.dart';
 import 'account.dart';
@@ -51,6 +52,7 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _avvia() async {
     final a = await avviaAehtra();
+    aehtraGlobale = a;
     if (!mounted) return;
     setState(() => _aehtra = a);
     _controllaModello();

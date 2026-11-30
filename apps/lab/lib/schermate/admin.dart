@@ -146,9 +146,10 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     if (chiave.isEmpty) return false;
     try {
       final base = widget.aehtra.modello.serverBase;
+      final chi = Uri.encodeComponent(widget.aehtra.modello.nomeUtente);
       await _http
           .post(
-            Uri.parse('$base$percorso?k=${Uri.encodeComponent(chiave)}'),
+            Uri.parse('$base$percorso?k=${Uri.encodeComponent(chiave)}&chi=$chi'),
             headers: const {'content-type': 'application/json'},
             body: corpo != null ? jsonEncode(corpo) : null,
           )
@@ -423,6 +424,47 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     );
   }
 
+  /// Mostra la conversazione intera attorno a un feedback (idea "replay
+  /// conversazione intera"): gli scambi precedenti salvati insieme a questo,
+  /// più la domanda/risposta del feedback stesso in fondo. Funziona solo per
+  /// i feedback mandati da quando l'app registra la cronologia: quelli più
+  /// vecchi restano isolati (niente pulsante, vedi _feedbackRiga).
+  void _dialogoCronologia(Map e) {
+    final cronologia = (e['cronologia'] as List?) ?? const [];
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kCarta,
+        title: const Text('Conversazione', style: TextStyle(color: kOro)),
+        content: SizedBox(
+          width: 320,
+          child: SingleChildScrollView(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              for (final t in cronologia.whereType<Map>())
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Text(
+                    '${t['io'] == true ? "Tu" : "Aehtra"}: ${t['testo']}',
+                    style: TextStyle(color: t['io'] == true ? Colors.white70 : Colors.lightBlueAccent, fontSize: 13),
+                  ),
+                ),
+              const Divider(color: Colors.white24),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Text('Tu: ${e['domanda'] ?? ''}', style: const TextStyle(color: Colors.white70, fontSize: 13)),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Text('Aehtra: ${e['risposta'] ?? ''}', style: const TextStyle(color: Colors.lightBlueAccent, fontSize: 13)),
+              ),
+            ]),
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Chiudi'))],
+      ),
+    );
+  }
+
   /// Etichetta un feedback con un tag libero (idea "tag/categoria sui
   /// feedback"), per capire col tempo dove Aehtra sbaglia di più.
   Future<void> _dialogoTagFeedback(Map e) async {
@@ -572,6 +614,23 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         ]),
       );
 
+  /// Registro di chi ha fatto cosa nel pannello (idea "registro di chi fa
+  /// cosa"): utile soprattutto se in futuro ci sarà più di un admin.
+  Widget _azioneRiga(Map a) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(children: [
+          Icon(Icons.bolt, size: 13, color: _cTesto38),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              '${(a['azione'] as String?) ?? '?'}${(a['chi'] as String?)?.isNotEmpty == true ? ' · ${a['chi']}' : ''}',
+              style: TextStyle(color: _cTesto70, fontSize: 12),
+            ),
+          ),
+          Text(_data(a['quando']), style: TextStyle(color: _cTesto38, fontSize: 11)),
+        ]),
+      );
+
   /// Quante nuove registrazioni (password + Google insieme) ci sono state
   /// per ciascuno degli ultimi 7 giorni, solo contando le date che gli
   /// account hanno davvero.
@@ -696,6 +755,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     final giusta = e['risposta_giusta'] as String?;
     final tag = (e['tag'] as String?) ?? '';
     final latenzaMs = (e['latenzaMs'] as num?)?.toInt();
+    final cronologia = (e['cronologia'] as List?) ?? const [];
     final etichetta = const {
           'chat': 'Scambio in chat',
           'conferma': 'Confermato 👍',
@@ -714,6 +774,14 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         if (risposta.isNotEmpty) Text('R: $risposta', style: TextStyle(color: _cTesto70, fontSize: 12)),
         if (giusta != null && giusta.isNotEmpty)
           Text('Corretta: $giusta', style: const TextStyle(color: Colors.greenAccent, fontSize: 12)),
+        if (cronologia.isNotEmpty)
+          GestureDetector(
+            onTap: () => _dialogoCronologia(e),
+            child: Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('Vedi conversazione intera (${cronologia.length} scambi prima)', style: TextStyle(color: _cTesto38, fontSize: 11)),
+            ),
+          ),
         GestureDetector(
           onTap: () => _dialogoTagFeedback(e),
           child: Padding(
@@ -838,6 +906,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     final tagPiuFrequenti = (addestramento?['tagPiuFrequenti'] as List?) ?? const [];
     final tempoRispostaMedioMs = (addestramento?['tempoRispostaMedioMs'] as num?)?.toInt();
     final tempoRispostaCampione = (addestramento?['tempoRispostaCampione'] as num?)?.toInt() ?? 0;
+    final confronto = addestramento?['confrontoRiaddestramento'] as Map<String, dynamic>?;
     return ListView(children: [
       _titolo('Azioni dirette'),
       Align(
@@ -880,6 +949,20 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
           ],
         ),
       ],
+      if (confronto != null) ...[
+        _titolo('Confronto prima/dopo l\'ultimo riaddestramento'),
+        Text(_data(confronto['quando']), style: TextStyle(color: _cTesto38, fontSize: 11)),
+        for (int i = 0; i < ((confronto['prima'] as List?)?.length ?? 0); i++)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(((confronto['prima'] as List)[i]['domanda'] as String?) ?? '', style: const TextStyle(color: kOro, fontSize: 12, fontWeight: FontWeight.w700)),
+              Text('Prima: ${((confronto['prima'] as List)[i]['risposta'] as String?) ?? ''}', style: TextStyle(color: _cTesto38, fontSize: 12)),
+              if (i < ((confronto['dopo'] as List?)?.length ?? 0))
+                Text('Dopo: ${((confronto['dopo'] as List)[i]['risposta'] as String?) ?? ''}', style: TextStyle(color: _cTesto70, fontSize: 12)),
+            ]),
+          ),
+      ],
       _titolo(
         'Dati di training',
         extra: IconButton(
@@ -904,7 +987,19 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     final sicurezza = d['sicurezza'] as Map<String, dynamic>?;
     final chiavi = (d['chiavi'] as List?) ?? const [];
     final accessi = (d['accessiAdmin'] as List?) ?? const [];
+    final azioni = (d['azioniAdmin'] as List?) ?? const [];
+    final repoPubblicoDa = (sicurezza?['repoPubblicoDa'] as num?)?.toInt();
+    final repoPubblicoOre = repoPubblicoDa != null ? (DateTime.now().millisecondsSinceEpoch - repoPubblicoDa) / 3600000 : null;
+    final erroriApp = (d['erroriApp'] as List?) ?? const [];
     return ListView(children: [
+      if (repoPubblicoOre != null && repoPubblicoOre >= 3)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Text(
+            '⚠️ Il repository su GitHub è pubblico da ${repoPubblicoOre.toStringAsFixed(0)}h: se non ti serve più così, rendilo di nuovo privato.',
+            style: const TextStyle(color: Colors.orangeAccent, fontSize: 12),
+          ),
+        ),
       _titolo('Rete di sicurezza'),
       _riga('Redazioni nome creatore', '${sicurezza?['nomeRedattoTotale'] ?? 0}'),
       _riga('Ultima redazione', _data(sicurezza?['nomeRedattoData'])),
@@ -927,6 +1022,25 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       if (accessi.isNotEmpty) ...[
         _titolo('Ultimi accessi al pannello'),
         for (final a in accessi.take(10).whereType<Map>()) _accessoRiga(a),
+      ],
+      if (azioni.isNotEmpty) ...[
+        _titolo('Registro azioni'),
+        for (final a in azioni.take(10).whereType<Map>()) _azioneRiga(a),
+      ],
+      if (erroriApp.isNotEmpty) ...[
+        _titolo('Ultimi errori dell\'app'),
+        for (final err in erroriApp.take(10).whereType<Map>())
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(Icons.bug_report, size: 13, color: Colors.redAccent.withOpacity(0.8)),
+                const SizedBox(width: 6),
+                Expanded(child: Text((err['messaggio'] as String?) ?? '?', style: TextStyle(color: _cTesto70, fontSize: 12))),
+                Text(_data(err['quando']), style: TextStyle(color: _cTesto38, fontSize: 11)),
+              ]),
+            ]),
+          ),
       ],
       _titolo('Zona pericolosa'),
       Align(
@@ -952,10 +1066,33 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   Widget _tabUtenti(Map<String, dynamic> d) {
     final account = (d['account'] as List?) ?? const [];
     final utentiAttivi7gg = (d['utentiAttivi7gg'] as num?)?.toInt() ?? 0;
+    final distribuzioneGeografica = (d['distribuzioneGeografica'] as List?) ?? const [];
     return ListView(children: [
       _titolo('Nuove registrazioni (ultimi 7 giorni)'),
       _registrazioniGrafico(account),
       _riga('Dispositivi attivi (7 giorni)', '$utentiAttivi7gg'),
+      if (distribuzioneGeografica.isNotEmpty) ...[
+        _titolo('Da dove scrivono'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            for (final p in distribuzioneGeografica.whereType<Map>())
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: _cTesto.withOpacity(0.08), borderRadius: BorderRadius.circular(12)),
+                child: Text('${p['paese']} · ${p['volte']}', style: TextStyle(color: _cTesto70, fontSize: 12)),
+              ),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 4),
+          child: Text(
+            'Solo da chi ha scritto dopo l\'attivazione di questa funzione: chi ha scritto prima resta senza paese.',
+            style: TextStyle(color: _cTesto38, fontSize: 11),
+          ),
+        ),
+      ],
       _titolo('Account registrati (${account.length})'),
       if (account.isEmpty)
         Padding(
