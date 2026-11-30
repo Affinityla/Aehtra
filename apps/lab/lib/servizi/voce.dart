@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:aehtra_core/aehtra_core.dart';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
@@ -105,17 +107,30 @@ class Lettore {
         final sub = _player.onPlayerComplete.listen((_) {
           if (!fine.isCompleted) fine.complete();
         });
-        await _player.play(BytesSource(audio));
+        // Su iOS il lettore deve riconoscere il formato: passandogli i byte
+        // grezzi non capiva che era un WAV e non suonava nulla (30/11/2026).
+        // Si salva quindi ogni frase in un file .wav temporaneo e si suona quello.
+        final file = await _fileTemporaneo(i % 3);
+        await file.writeAsBytes(audio, flush: true);
+        await _player.play(DeviceFileSource(file.path));
         await Future.any([fine.future, _attendiStop(giro)]);
         await sub.cancel();
         if (giro != _giro) return null;
       }
       return null;
     } catch (e) {
-      return e is String ? e : 'La voce di Aehtra non è disponibile in questo momento.';
+      if (e is String) return e;
+      final testo = e.toString();
+      return 'La voce di Aehtra non è disponibile: ${testo.length > 160 ? testo.substring(0, 160) : testo}';
     } finally {
       if (giro == _giro) _imposta(false);
     }
+  }
+
+  Directory? _cartella;
+  Future<File> _fileTemporaneo(int n) async {
+    _cartella ??= await getTemporaryDirectory();
+    return File('${_cartella!.path}/aehtra_voce_$n.wav');
   }
 
   Future<void> _attendiStop(int giro) async {
