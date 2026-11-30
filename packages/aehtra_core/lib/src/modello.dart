@@ -83,8 +83,18 @@ class Modello {
     await _archivio.scrivi(_kChiave, chiave.trim());
   }
 
+  // 'connection': 'close' su tutte le richieste (30/11/2026): trovato un caso
+  // reale in cui l'app restava bloccata su "sta pensando" per minuti su rete
+  // mobile (WIND TRE), mentre i log del worker mostravano che il server aveva
+  // già risposto in meno di mezzo secondo. La richiesta persa era sempre una
+  // POST arrivata subito dopo una GET sulla stessa connessione riusata
+  // (keep-alive): sintomo tipico di un proxy trasparente dell'operatore (o
+  // di dart:io) che "perde" la risposta su una connessione tenuta aperta.
+  // Chiudere la connessione dopo ogni richiesta evita il riuso ed evita il
+  // blocco, al costo di una nuova connessione TLS per ogni chiamata.
   Map<String, String> get _intestazioniManuali => {
         'content-type': 'application/json',
+        'connection': 'close',
         if (chiave.isNotEmpty) 'authorization': 'Bearer $chiave',
       };
 
@@ -92,6 +102,7 @@ class Modello {
   /// /api/aehtra/chat controlla prima di accendere il pod da una chat.
   Map<String, String> get _intestazioniAutomatiche => {
         'content-type': 'application/json',
+        'connection': 'close',
         if (sessione.isNotEmpty) 'x-aehtra-sessione': sessione,
       };
 
