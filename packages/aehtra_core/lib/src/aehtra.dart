@@ -176,6 +176,7 @@ class Aehtra {
         if (parola != null) 'parola': parola,
         'risposta': testo,
       });
+      feedback.invia();
       return testo;
     } catch (_) {
       _battutePausaFino = DateTime.now().add(const Duration(minutes: 1));
