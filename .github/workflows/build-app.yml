@@ -98,6 +98,12 @@ jobs:
         run: flutter create --platforms=android,ios --org com.affinityla --project-name aehtra .
       - name: Nome app
         run: /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Aehtra" ios/Runner/Info.plist
+      - name: Microfono e voce (parlare con Aehtra)
+        run: |
+          P=ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'Aehtra usa il microfono solo quando tocchi il tasto per parlarle.'" $P || true
+          /usr/libexec/PlistBuddy -c "Add :NSSpeechRecognitionUsageDescription string 'Aehtra trasforma in testo quello che le dici, per risponderti.'" $P || true
+          sed -i '' "s/^# platform :ios.*/platform :ios, '13.0'/" ios/Podfile 2>/dev/null || true
       - name: Collega Firebase (notifiche push)
         run: cp firebase/GoogleService-Info.plist ios/Runner/GoogleService-Info.plist
       - name: Schema URL per "Accedi con Google"

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import '../main.dart' show aehtraGlobale;
 import '../servizi/avvio.dart';
+import '../servizi/voce.dart';
 import '../tema.dart';
 import 'account.dart';
 import 'admin.dart';
@@ -28,6 +29,12 @@ class _ChatPageState extends State<ChatPage> {
   bool _mostraSug = true;
   int _aggiornati = 0;
   String? _statoModello;
+  // Voce (30/11/2026): Aehtra legge le risposte ad alta voce; col microfono
+  // le si parla. L'interruttore resta salvato sul telefono.
+  Lettore? _lettore;
+  bool _voceAttiva = true;
+  bool _ascolto = false;
+  String _dettato = '';
 
   static const _sug = [
     'Cos\'è una variabile in programmazione?',
@@ -47,6 +54,8 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
+    Dettatura.ferma();
+    _lettore?.chiudi();
     _ctl.dispose();
     _scroll.dispose();
     super.dispose();
@@ -56,7 +65,11 @@ class _ChatPageState extends State<ChatPage> {
     final a = await avviaAehtra();
     aehtraGlobale = a;
     if (!mounted) return;
-    setState(() => _aehtra = a);
+    setState(() {
+      _aehtra = a;
+      _voceAttiva = a.archivio.leggi('voce-attiva') != '0';
+      _lettore = Lettore(a.modello)..onCambio = () { if (mounted) setState(() {}); };
+    });
     _controllaModello();
     a.feedback.invia();
     a.aggiornaFile().then((n) {
@@ -173,6 +186,8 @@ class _ChatPageState extends State<ChatPage> {
     final q = (testo ?? _ctl.text).trim();
     final a = _aehtra;
     if (q.isEmpty || a == null || _occupata) return;
+    _lettore?.ferma();
+    if (_ascolto) await _fermaAscolto(invia: false);
     HapticFeedback.lightImpact();
     _ctl.clear();
     setState(() {
@@ -194,6 +209,58 @@ class _ChatPageState extends State<ChatPage> {
       _occupata = false;
     });
     _giu();
+    if (_voceAttiva && r.fonte == Fonte.modello) _leggi(r.testo);
+  }
+
+  Future<void> _leggi(String testo) async {
+    final errore = await _lettore?.leggi(testo);
+    if (errore != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Voce: $errore'), duration: const Duration(seconds: 3)));
+    }
+  }
+
+  Future<void> _cambiaVoce() async {
+    final a = _aehtra;
+    if (a == null) return;
+    setState(() => _voceAttiva = !_voceAttiva);
+    if (!_voceAttiva) _lettore?.ferma();
+    await a.archivio.scrivi('voce-attiva', _voceAttiva ? '1' : '0');
+  }
+
+  /// Tocchi il microfono: Aehtra smette di parlare e ti ascolta. Quando fai una
+  /// pausa il testo dettato parte da solo; ritoccando il microfono lo mandi subito.
+  Future<void> _microfono() async {
+    if (_ascolto) return _fermaAscolto(invia: true);
+    if (_occupata) return;
+    await _lettore?.ferma();
+    if (!await Dettatura.prepara()) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Per parlare con Aehtra consenti microfono e riconoscimento vocale in Impostazioni › Aehtra.')));
+      return;
+    }
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _ascolto = true;
+      _dettato = '';
+    });
+    await Dettatura.avvia((testo, finito) {
+      if (!mounted || !_ascolto) return;
+      setState(() {
+        _dettato = testo;
+        _ctl.text = testo;
+      });
+      if (finito) _fermaAscolto(invia: true);
+    });
+  }
+
+  Future<void> _fermaAscolto({required bool invia}) async {
+    if (!_ascolto) return;
+    await Dettatura.ferma();
+    final testo = _dettato.trim();
+    if (!mounted) return;
+    setState(() => _ascolto = false);
+    if (invia && testo.isNotEmpty) await _invia(testo);
   }
 
   @override
@@ -221,6 +288,16 @@ class _ChatPageState extends State<ChatPage> {
         ]),
         ),
         actions: [
+          IconButton(
+            icon: Icon(
+              (_lettore?.parlando ?? false)
+                  ? Icons.stop_circle_outlined
+                  : (_voceAttiva ? Icons.volume_up : Icons.volume_off),
+              color: kOro,
+            ),
+            tooltip: (_lettore?.parlando ?? false) ? 'Zittisci' : (_voceAttiva ? 'Voce attiva' : 'Voce spenta'),
+            onPressed: () => (_lettore?.parlando ?? false) ? _lettore?.ferma() : _cambiaVoce(),
+          ),
           IconButton(
             icon: Icon(
               (_aehtra?.modello.nomeUtente.isNotEmpty ?? false) ? Icons.person : Icons.person_outline,
@@ -294,13 +371,23 @@ class _ChatPageState extends State<ChatPage> {
               textInputAction: TextInputAction.send,
               onSubmitted: (_) => _invia(),
               decoration: InputDecoration(
-                hintText: 'Scrivi ad Aehtra…',
+                hintText: _ascolto ? 'Ti ascolto…' : 'Scrivi ad Aehtra…',
                 filled: true,
                 fillColor: kBarra,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(99), borderSide: BorderSide.none),
               ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          CircleAvatar(
+            radius: 23,
+            backgroundColor: _ascolto ? Colors.redAccent : kBarra,
+            child: IconButton(
+              icon: Icon(_ascolto ? Icons.mic : Icons.mic_none, color: _ascolto ? Colors.white : kOro),
+              tooltip: _ascolto ? 'Ti ascolto… tocca per inviare' : 'Parla con Aehtra',
+              onPressed: _occupata ? null : _microfono,
             ),
           ),
           const SizedBox(width: 8),

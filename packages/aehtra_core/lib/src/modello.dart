@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'archivio.dart';
 import 'personaggi.dart';
@@ -198,6 +199,25 @@ class Modello {
         .post(Uri.parse('$serverBase/api/aehtra/chat'), headers: _intestazioniAutomatiche, body: corpo)
         .timeout(const Duration(seconds: 60));
     return _leggiChat(r);
+  }
+
+  /// La voce di Aehtra (30/11/2026): trasforma una frase in audio WAV con la
+  /// sintesi vocale che gira sul pod (/api/aehtra/voce). Una frase alla volta:
+  /// chi chiama spezza i testi lunghi, così la prima parte suona subito.
+  /// Lancia un errore (String) se il pod è spento o la voce non è pronta.
+  Future<Uint8List> parla(String testo) async {
+    final r = await _http
+        .post(Uri.parse('$serverBase/api/aehtra/voce'),
+            headers: _intestazioniAutomatiche, body: jsonEncode({'testo': testo}))
+        .timeout(const Duration(seconds: 90));
+    final tipo = r.headers['content-type'] ?? '';
+    if (r.statusCode == 200 && tipo.contains('audio')) return r.bodyBytes;
+    try {
+      final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+      throw (j['errore'] as String?) ?? 'La voce non è disponibile (${r.statusCode}).';
+    } on FormatException {
+      throw 'La voce non è disponibile (${r.statusCode}).';
+    }
   }
 
   /// Chiede ad Aehtra una battuta breve nella voce di [p] (vedi personaggi.dart),
