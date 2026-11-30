@@ -134,7 +134,10 @@ class Aehtra {
 
     final ricordo = memoria.ricorda(q);
     if (ricordo != null) return Risposta(ricordo.a, Fonte.memoria);
-    final f = await parlaDaSola(q);
+    // La piccola rete gira sul telefono e può metterci minuti (30/11/2026: la
+    // chat restava su "sta pensando" dopo un errore del server proprio qui).
+    // Oltre 10 secondi si rinuncia e si mostra il motivo dell'errore.
+    final f = await parlaDaSola(q).timeout(const Duration(seconds: 10), onTimeout: () => null);
     if (f != null) return Risposta(f, Fonte.rete);
     return Risposta(motivo, Fonte.nessuna);
   }
