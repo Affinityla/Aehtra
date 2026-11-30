@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:aehtra_core/aehtra_core.dart';
@@ -45,10 +46,17 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     _chiaro = widget.aehtra.archivio.leggi(_kTema) == '1';
     _cercaCtl.addListener(() => setState(() => _query = _cercaCtl.text.trim().toLowerCase()));
     _carica();
+    // Si aggiorna da solo ogni minuto mentre è aperto (stato, costi, spazio).
+    _aggiorna = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted && !_carico) _carica(silenzioso: true);
+    });
   }
+
+  Timer? _aggiorna;
 
   @override
   void dispose() {
+    _aggiorna?.cancel();
     _http.close();
     _tab.dispose();
     _cercaCtl.dispose();
@@ -69,11 +77,13 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     await widget.aehtra.archivio.scrivi(_kTema, _chiaro ? '1' : '0');
   }
 
-  Future<void> _carica() async {
-    setState(() {
-      _carico = true;
-      _errore = null;
-    });
+  Future<void> _carica({bool silenzioso = false}) async {
+    if (!silenzioso) {
+      setState(() {
+        _carico = true;
+        _errore = null;
+      });
+    }
     final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
     if (chiave.isEmpty) {
       setState(() {
@@ -215,12 +225,6 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     if (await _postAdmin('/api/aehtra/manutenzione', {'messaggio': messaggio})) await _carica();
   }
 
-  /// Salva la tariffa oraria del pod (per il costo stimato): solo un numero
-  /// usato nei calcoli qui nel pannello, non viene mai mandato a RunPod.
-  Future<void> _salvaTariffa(double valore) async {
-    if (await _postAdmin('/api/aehtra/tariffa', {'tariffaOraria': valore})) await _carica();
-  }
-
   Future<void> _dialogoManutenzione(String attuale) async {
     final testo = TextEditingController(text: attuale);
     final risultato = await showDialog<String>(
@@ -315,35 +319,6 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     nome.dispose();
     note.dispose();
     if (corpo != null) await _azioneChiave(corpo);
-  }
-
-  Future<void> _dialogoTariffa(double attuale) async {
-    final testo = TextEditingController(text: attuale > 0 ? attuale.toString() : '');
-    final risultato = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: kCarta,
-        title: const Text('Tariffa oraria del pod', style: TextStyle(color: kOro)),
-        content: TextField(
-          controller: testo,
-          autofocus: true,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          style: const TextStyle(color: Colors.white),
-          decoration: const InputDecoration(
-            labelText: '\$ o € all\'ora',
-            hintText: 'Es. 0.34 (vedi la console RunPod)',
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annulla')),
-          TextButton(onPressed: () => Navigator.pop(ctx, testo.text.trim()), child: const Text('Salva')),
-        ],
-      ),
-    );
-    testo.dispose();
-    if (risultato == null) return;
-    final v = double.tryParse(risultato.replaceAll(',', '.'));
-    if (v != null && v >= 0) await _salvaTariffa(v);
   }
 
   /// "Revoca remota della chiave admin": blocca il pannello admin e
@@ -928,6 +903,14 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     return ListView(children: [
       _titolo('Stato', extra: _pallino(_coloreStato(macchina?['stato'] as String?))),
       _riga('Macchina', (macchina?['stato'] as String?) ?? '—'),
+      if (macchina?['nome'] != null || macchina?['id'] != null)
+        _riga('Pod in uso', '${macchina?['nome'] ?? ''} (${macchina?['id'] ?? '—'})'),
+      if (macchina?['gpu'] != null) _riga('GPU', macchina!['gpu'] as String),
+      if (macchina?['errore'] != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Text('${macchina!['errore']}', style: const TextStyle(color: Colors.orangeAccent, fontSize: 12)),
+        ),
       _riga('Ultimo uso in chat', _data(pod?['ultimoUsoChat'])),
       _riga('Ultimo avvio richiesto', _data(pod?['ultimoAvvioRichiesto'])),
       if (accesoDa != null && accesoDa.inHours >= 3)
@@ -938,27 +921,24 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
             style: const TextStyle(color: Colors.orangeAccent, fontSize: 12),
           ),
         ),
-      _titolo(
-        'Costi',
-        extra: IconButton(
-          onPressed: () => _dialogoTariffa(tariffaOraria),
-          icon: Icon(Icons.edit, size: 18, color: _cTesto38),
-          tooltip: 'Imposta tariffa oraria',
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(),
-        ),
-      ),
+      _titolo('Costi'),
+      // La tariffa arriva da sola dal pod acceso (campo "cost" di RunPod):
+      // niente più da inserire a mano (30/11/2026, richiesta di Andrei).
       if (tariffaOraria <= 0)
         Padding(
           padding: const EdgeInsets.only(bottom: 6),
           child: Text(
-            'Tariffa oraria non impostata: tocca la matita per inserirla (dalla console RunPod) e vedere i costi stimati.',
+            'Tariffa non ancora letta: si aggiorna da sola appena il pod di Aehtra è acceso.',
             style: TextStyle(color: _cTesto60, fontSize: 12),
           ),
         ),
-      _riga('Tariffa oraria', tariffaOraria > 0 ? '\$${tariffaOraria.toStringAsFixed(2)}/h' : '—'),
+      _riga(
+        macchina?['stato'] == 'RUNNING' ? 'Tariffa del pod acceso' : 'Tariffa (ultimo pod acceso)',
+        tariffaOraria > 0 ? '\$${tariffaOraria.toStringAsFixed(2)}/h' : '—',
+      ),
       _riga('Ore accese (totale)', '${((costi?['oreAccesoTotali'] as num?)?.toDouble() ?? 0).toStringAsFixed(1)} h'),
       _riga('Costo stimato totale', '\$${((costi?['costoStimatoTotale'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)}'),
+      _riga('Ore accese questo mese', '${((costi?['oreMeseCorrente'] as num?)?.toDouble() ?? 0).toStringAsFixed(1)} h'),
       _riga('Spesa mese corrente', '\$${((costi?['costoMeseCorrente'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)}'),
       _riga('Spesa mese scorso', '\$${((costi?['costoMeseScorso'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)}'),
       _riga('Proiezione fine mese', '\$${((costi?['proiezioneFineMese'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)}'),
