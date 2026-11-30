@@ -35,12 +35,15 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   String? _errore;
   bool _carico = true;
   bool _chiaro = false;
+  final _cercaCtl = TextEditingController();
+  String _query = '';
 
   @override
   void initState() {
     super.initState();
     _tab = TabController(length: 4, vsync: this);
     _chiaro = widget.aehtra.archivio.leggi(_kTema) == '1';
+    _cercaCtl.addListener(() => setState(() => _query = _cercaCtl.text.trim().toLowerCase()));
     _carica();
   }
 
@@ -48,6 +51,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   void dispose() {
     _http.close();
     _tab.dispose();
+    _cercaCtl.dispose();
     super.dispose();
   }
 
@@ -375,6 +379,98 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       );
       Navigator.pop(context);
     }
+  }
+
+  /// Messaggio broadcast agli utenti (idea "messaggio broadcast agli
+  /// utenti"): manda una notifica push a tutti i telefoni registrati.
+  Future<void> _dialogoBroadcast() async {
+    final titolo = TextEditingController(text: 'Aehtra');
+    final messaggio = TextEditingController();
+    final risultato = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kCarta,
+        title: const Text('Messaggio a tutti', style: TextStyle(color: kOro)),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            controller: titolo,
+            style: const TextStyle(color: Colors.white),
+            decoration: const InputDecoration(labelText: 'Titolo'),
+          ),
+          TextField(
+            controller: messaggio,
+            maxLines: 3,
+            style: const TextStyle(color: Colors.white),
+            decoration: const InputDecoration(labelText: 'Messaggio', hintText: 'Es: Aehtra ha imparato qualcosa di nuovo!'),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Invia')),
+        ],
+      ),
+    );
+    if (risultato != true || messaggio.text.trim().isEmpty) return;
+    final ok = await _postAdmin('/api/aehtra/broadcast', {'titolo': titolo.text.trim(), 'messaggio': messaggio.text.trim()});
+    if (!mounted) return;
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Messaggio mandato a chi ha le notifiche attive.')));
+    }
+  }
+
+  /// Crea un sondaggio rapido (idea "sondaggio rapido agli utenti"): una
+  /// domanda e 2-5 opzioni, con i risultati visibili qui nel pannello.
+  Future<void> _dialogoNuovoSondaggio() async {
+    final domanda = TextEditingController();
+    final opzioni = List.generate(2, (_) => TextEditingController());
+    final risultato = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: kCarta,
+          title: const Text('Nuovo sondaggio', style: TextStyle(color: kOro)),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(
+                controller: domanda,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(labelText: 'Domanda'),
+              ),
+              for (int i = 0; i < opzioni.length; i++)
+                TextField(
+                  controller: opzioni[i],
+                  style: const TextStyle(color: Colors.white),
+                  decoration: InputDecoration(labelText: 'Opzione ${i + 1}'),
+                ),
+              if (opzioni.length < 5)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () => setDialogState(() => opzioni.add(TextEditingController())),
+                    child: const Text('+ aggiungi opzione'),
+                  ),
+                ),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Pubblica')),
+          ],
+        ),
+      ),
+    );
+    if (risultato != true) return;
+    final elenco = opzioni.map((c) => c.text.trim()).where((s) => s.isNotEmpty).toList();
+    if (domanda.text.trim().isEmpty || elenco.length < 2) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Serve una domanda e almeno 2 opzioni.')));
+      return;
+    }
+    if (await _postAdmin('/api/aehtra/sondaggio', {'domanda': domanda.text.trim(), 'opzioni': elenco})) await _carica();
+  }
+
+  Future<void> _chiudiSondaggio() async {
+    if (await _postAdmin('/api/aehtra/sondaggio', {'azione': 'chiudi'})) await _carica();
   }
 
   /// Scheda del singolo utente: quante volte ha scritto ad Aehtra e quante
@@ -1063,11 +1159,88 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     ]);
   }
 
+  /// Ricerca globale nel pannello (idea "ricerca globale nel pannello"):
+  /// account, feedback, registro azioni e chiavi API in un colpo solo,
+  /// invece di dover sapere in quale scheda guardare.
+  Widget _risultatiRicerca(Map<String, dynamic> d) {
+    final q = _query;
+    final account = (d['account'] as List?)?.whereType<Map>().where((a) => '${a['nome']} ${a['email'] ?? ''}'.toLowerCase().contains(q)).toList() ?? const [];
+    final feedback = _feedback.whereType<Map>().where((e) => '${e['domanda'] ?? ''} ${e['risposta'] ?? ''} ${e['tag'] ?? ''}'.toLowerCase().contains(q)).toList();
+    final azioni = (d['azioniAdmin'] as List?)?.whereType<Map>().where((a) => '${a['azione']} ${a['chi'] ?? ''}'.toLowerCase().contains(q)).toList() ?? const [];
+    final chiavi = (d['chiavi'] as List?)?.whereType<Map>().where((c) => '${c['nome']} ${c['note'] ?? ''}'.toLowerCase().contains(q)).toList() ?? const [];
+    if (account.isEmpty && feedback.isEmpty && azioni.isEmpty && chiavi.isEmpty) {
+      return Center(child: Text('Nessun risultato per "$_query".', style: TextStyle(color: _cTesto60, fontSize: 13)));
+    }
+    return ListView(children: [
+      if (account.isNotEmpty) ...[
+        _titolo('Account (${account.length})'),
+        for (final a in account)
+          InkWell(
+            onTap: () => _apriSchedaUtente(a),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Text('${a['nome']}${(a['email'] as String?)?.isNotEmpty == true ? " · ${a['email']}" : ""}', style: TextStyle(color: _cTesto, fontSize: 13)),
+            ),
+          ),
+      ],
+      if (feedback.isNotEmpty) ...[
+        _titolo('Feedback (${feedback.length})'),
+        for (final e in feedback) _feedbackRiga(e),
+      ],
+      if (azioni.isNotEmpty) ...[
+        _titolo('Registro azioni (${azioni.length})'),
+        for (final a in azioni) _azioneRiga(a),
+      ],
+      if (chiavi.isNotEmpty) ...[
+        _titolo('Chiavi API (${chiavi.length})'),
+        for (final c in chiavi) _chiaveRiga(c),
+      ],
+    ]);
+  }
+
   Widget _tabUtenti(Map<String, dynamic> d) {
     final account = (d['account'] as List?) ?? const [];
     final utentiAttivi7gg = (d['utentiAttivi7gg'] as num?)?.toInt() ?? 0;
     final distribuzioneGeografica = (d['distribuzioneGeografica'] as List?) ?? const [];
+    final sondaggio = d['sondaggio'] as Map<String, dynamic>?;
     return ListView(children: [
+      _titolo(
+        'Comunicazione',
+        extra: IconButton(
+          onPressed: _dialogoBroadcast,
+          icon: Icon(Icons.campaign_outlined, color: _cTesto60, size: 20),
+          tooltip: 'Manda un messaggio a tutti',
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(),
+        ),
+      ),
+      if (sondaggio == null)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton(
+            onPressed: _dialogoNuovoSondaggio,
+            child: const Text('Crea un sondaggio rapido', style: TextStyle(fontSize: 12)),
+          ),
+        )
+      else ...[
+        Text(sondaggio['domanda'] as String? ?? '', style: TextStyle(color: _cTesto, fontSize: 13, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 6),
+        for (int i = 0; i < ((sondaggio['opzioni'] as List?)?.length ?? 0); i++)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(children: [
+              Expanded(child: Text((sondaggio['opzioni'] as List)[i] as String, style: TextStyle(color: _cTesto70, fontSize: 12))),
+              Text('${((sondaggio['conteggi'] as List?)?[i]) ?? 0} voti', style: TextStyle(color: _cTesto38, fontSize: 11)),
+            ]),
+          ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: _chiudiSondaggio,
+            child: const Text('Chiudi sondaggio', style: TextStyle(color: Colors.redAccent, fontSize: 12)),
+          ),
+        ),
+      ],
       _titolo('Nuove registrazioni (ultimi 7 giorni)'),
       _registrazioniGrafico(account),
       _riga('Dispositivi attivi (7 giorni)', '$utentiAttivi7gg'),
@@ -1154,6 +1327,27 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
               ),
               IconButton(onPressed: _carico ? null : _carica, icon: Icon(Icons.refresh, color: _cTesto60)),
             ]),
+            if (d != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 4),
+                child: TextField(
+                  controller: _cercaCtl,
+                  style: TextStyle(color: _cTesto, fontSize: 13),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: 'Cerca account, feedback, azioni, chiavi…',
+                    hintStyle: TextStyle(color: _cTesto38, fontSize: 13),
+                    prefixIcon: Icon(Icons.search, size: 18, color: _cTesto38),
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: Icon(Icons.clear, size: 16, color: _cTesto38),
+                            onPressed: () => _cercaCtl.clear(),
+                          ),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
             const SizedBox(height: 4),
             if (_carico) const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
             if (_errore != null)
@@ -1161,7 +1355,8 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 child: Text('❌ $_errore', style: TextStyle(color: _cTesto70, fontSize: 13)),
               ),
-            if (d != null) ...[
+            if (d != null && _query.isNotEmpty) Expanded(child: _risultatiRicerca(d)),
+            if (d != null && _query.isEmpty) ...[
               TabBar(
                 controller: _tab,
                 isScrollable: true,

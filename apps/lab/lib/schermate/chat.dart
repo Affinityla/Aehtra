@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import '../main.dart' show aehtraGlobale;
 import '../servizi/avvio.dart';
 import '../tema.dart';
@@ -251,6 +253,7 @@ class _ChatPageState extends State<ChatPage> {
         ),
         child: SafeArea(
         child: Column(children: [
+          if (_aehtra != null) _SondaggioBanner(aehtra: _aehtra!),
           Expanded(
             child: ListView(
               controller: _scroll,
@@ -311,4 +314,96 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ]),
       );
+}
+
+/// Sondaggio rapido (idea pannello admin "sondaggio rapido agli utenti"):
+/// se l'admin ne ha aperto uno, compare qui sopra la chat finché non si
+/// vota (poi resta nascosto su questo telefono, vedi _votatoKey).
+class _SondaggioBanner extends StatefulWidget {
+  final Aehtra aehtra;
+  const _SondaggioBanner({required this.aehtra});
+  @override
+  State<_SondaggioBanner> createState() => _SondaggioBannerState();
+}
+
+class _SondaggioBannerState extends State<_SondaggioBanner> {
+  final _http = http.Client();
+  Map<String, dynamic>? _sondaggio;
+  bool _votato = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _carica();
+  }
+
+  @override
+  void dispose() {
+    _http.close();
+    super.dispose();
+  }
+
+  String _votatoKey(int id) => 'sondaggio-votato-$id';
+
+  Future<void> _carica() async {
+    try {
+      final base = widget.aehtra.modello.serverBase;
+      final r = await _http.get(Uri.parse('$base/api/aehtra/sondaggio-attivo')).timeout(const Duration(seconds: 10));
+      final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+      final s = j['sondaggio'] as Map<String, dynamic>?;
+      if (!mounted || s == null) return;
+      final id = (s['id'] as num).toInt();
+      setState(() {
+        _sondaggio = s;
+        _votato = widget.aehtra.archivio.leggi(_votatoKey(id)) == '1';
+      });
+    } catch (_) {
+      // niente di grave: il banner resta semplicemente invisibile
+    }
+  }
+
+  Future<void> _vota(int opzione) async {
+    final s = _sondaggio;
+    if (s == null) return;
+    final id = (s['id'] as num).toInt();
+    try {
+      final base = widget.aehtra.modello.serverBase;
+      await _http
+          .post(
+            Uri.parse('$base/api/aehtra/sondaggio-vota'),
+            headers: const {'content-type': 'application/json'},
+            body: jsonEncode({'dispositivo': widget.aehtra.feedback.dispositivo, 'opzione': opzione}),
+          )
+          .timeout(const Duration(seconds: 10));
+    } catch (_) {}
+    await widget.aehtra.archivio.scrivi(_votatoKey(id), '1');
+    if (mounted) setState(() => _votato = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _sondaggio;
+    if (s == null || _votato) return const SizedBox.shrink();
+    final opzioni = (s['opzioni'] as List?) ?? const [];
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: kCarta, borderRadius: BorderRadius.circular(14), border: Border.all(color: kViola)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(s['domanda'] as String? ?? '', style: const TextStyle(color: kOro, fontWeight: FontWeight.w700, fontSize: 13)),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (int i = 0; i < opzioni.length; i++)
+              OutlinedButton(
+                onPressed: () => _vota(i),
+                child: Text(opzioni[i] as String, style: const TextStyle(fontSize: 12)),
+              ),
+          ],
+        ),
+      ]),
+    );
+  }
 }
