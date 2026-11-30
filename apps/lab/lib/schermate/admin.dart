@@ -114,29 +114,87 @@ class _AdminState extends State<_Admin> {
     }
   }
 
+  /// POST generico verso una rotta admin (protetta dalla chiave), con il
+  /// corpo JSON facoltativo. Ricarica il pannello se va a buon fine, mostra
+  /// un avviso in basso se no. Usato per tutte le azioni del pannello che
+  /// scrivono qualcosa (chiavi, manutenzione, riaddestramento forzato...).
+  Future<bool> _postAdmin(String percorso, [Map<String, dynamic>? corpo]) async {
+    final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
+    if (chiave.isEmpty) return false;
+    try {
+      final base = widget.aehtra.modello.serverBase;
+      await _http
+          .post(
+            Uri.parse('$base$percorso?k=${Uri.encodeComponent(chiave)}'),
+            headers: const {'content-type': 'application/json'},
+            body: corpo != null ? jsonEncode(corpo) : null,
+          )
+          .timeout(const Duration(seconds: 15));
+      return true;
+    } catch (_) {
+      if (!mounted) return false;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Operazione non riuscita: controlla la connessione.')),
+      );
+      return false;
+    }
+  }
+
   /// Aggiunge/modifica/rimuove una voce del registro chiavi API (RunPod,
   /// Cloudflare, Anthropic, Gemini...). È solo un promemoria di quando sono
   /// state create o ruotate: non genera davvero nuove chiavi, va fatto a
   /// mano dalla console del fornitore (RunPod non offre un'API per crearle).
   Future<void> _azioneChiave(Map<String, dynamic> corpo) async {
-    final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
-    if (chiave.isEmpty) return;
-    try {
-      final base = widget.aehtra.modello.serverBase;
-      await _http
-          .post(
-            Uri.parse('$base/api/aehtra/chiavi?k=${Uri.encodeComponent(chiave)}'),
-            headers: const {'content-type': 'application/json'},
-            body: jsonEncode(corpo),
-          )
-          .timeout(const Duration(seconds: 15));
-      await _carica();
-    } catch (_) {
-      if (!mounted) return;
+    if (await _postAdmin('/api/aehtra/chiavi', corpo)) await _carica();
+  }
+
+  /// "Avvia riaddestramento ora": accende l'interruttore che il pod legge e
+  /// consuma da solo nel suo ciclo (ogni 10 minuti), saltando l'attesa delle
+  /// 2 ore e la soglia minima di esempi — ma solo se c'è almeno un esempio
+  /// in coda, altrimenti non succede nulla al prossimo giro del pod.
+  Future<void> _forzaRiaddestramento() async {
+    final ok = await _postAdmin('/api/aehtra/forza-riaddestramento');
+    if (!mounted) return;
+    if (ok) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Operazione non riuscita: controlla la connessione.')),
+        const SnackBar(content: Text('Fatto: Aehtra se ne accorgerà entro 10 minuti, al prossimo giro del pod.')),
       );
     }
+  }
+
+  /// Imposta o toglie il messaggio di manutenzione: mentre è impostato, chi
+  /// scrive ad Aehtra in chat vede questo messaggio invece dell'errore
+  /// secco, e il pod non viene svegliato automaticamente.
+  Future<void> _salvaManutenzione(String messaggio) async {
+    if (await _postAdmin('/api/aehtra/manutenzione', {'messaggio': messaggio})) await _carica();
+  }
+
+  Future<void> _dialogoManutenzione(String attuale) async {
+    final testo = TextEditingController(text: attuale);
+    final risultato = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kCarta,
+        title: const Text('Messaggio di manutenzione', style: TextStyle(color: kOro)),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            controller: testo,
+            maxLines: 3,
+            style: const TextStyle(color: Colors.white),
+            decoration: const InputDecoration(
+              labelText: 'Testo (vuoto = funzionamento normale)',
+              hintText: 'Es: Aehtra sta facendo manutenzione, torna tra poco!',
+            ),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annulla')),
+          TextButton(onPressed: () => Navigator.pop(ctx, testo.text.trim()), child: const Text('Salva')),
+        ],
+      ),
+    );
+    testo.dispose();
+    if (risultato != null) await _salvaManutenzione(risultato);
   }
 
   Future<void> _dialogoChiave([Map? esistente]) async {
@@ -248,6 +306,24 @@ class _AdminState extends State<_Admin> {
     );
   }
 
+  Widget _storicoRiga(Map s) {
+    final accensione = s['tipo'] == 'accensione';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(children: [
+        Icon(accensione ? Icons.power_settings_new : Icons.power_off, size: 14, color: accensione ? Colors.greenAccent : Colors.white38),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            '${accensione ? "Accensione" : "Spegnimento"} · ${(s['motivo'] as String?) ?? ""}',
+            style: const TextStyle(color: Colors.white70, fontSize: 12),
+          ),
+        ),
+        Text(_data(s['quando']), style: const TextStyle(color: Colors.white38, fontSize: 11)),
+      ]),
+    );
+  }
+
   String _data(Object? v) {
     if (v == null) return '—';
     try {
@@ -325,6 +401,17 @@ class _AdminState extends State<_Admin> {
     final account = (d?['account'] as List?) ?? const [];
     final sicurezza = d?['sicurezza'] as Map<String, dynamic>?;
     final chiavi = (d?['chiavi'] as List?) ?? const [];
+    final storico = (d?['storico'] as List?) ?? const [];
+    final manutenzione = (d?['manutenzione'] as String?) ?? '';
+    // Se la voce più recente dello storico è un'accensione (e il pod risulta
+    // ancora acceso ora), è acceso ininterrottamente da quel momento: se sono
+    // già parecchie ore, vale la pena avvisare per non lasciarlo acceso a
+    // vuoto senza accorgersene.
+    Duration? accesoDa;
+    if (storico.isNotEmpty && storico.first is Map && (storico.first as Map)['tipo'] == 'accensione' && macchina?['stato'] == 'RUNNING') {
+      final quando = (storico.first as Map)['quando'] as num?;
+      if (quando != null) accesoDa = DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(quando.toInt()));
+    }
 
     return Padding(
       padding: EdgeInsets.fromLTRB(18, 18, 18, 18 + MediaQuery.of(context).viewInsets.bottom),
@@ -347,10 +434,46 @@ class _AdminState extends State<_Admin> {
           if (d != null)
             Expanded(
               child: ListView(children: [
+                _titolo('Azioni dirette'),
+                Row(children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: _forzaRiaddestramento,
+                      child: const Text('Avvia riaddestramento ora', style: TextStyle(fontSize: 12)),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => _dialogoManutenzione(manutenzione),
+                      child: Text(manutenzione.isEmpty ? 'Attiva manutenzione' : 'Manutenzione attiva', style: const TextStyle(fontSize: 12)),
+                    ),
+                  ),
+                ]),
+                if (manutenzione.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text('In manutenzione: "$manutenzione"', style: const TextStyle(color: Colors.orangeAccent, fontSize: 12)),
+                  ),
                 _titolo('Pod', extra: _pallino(_coloreStato(macchina?['stato'] as String?))),
                 _riga('Macchina', (macchina?['stato'] as String?) ?? '—'),
                 _riga('Ultimo uso in chat', _data(pod?['ultimoUsoChat'])),
                 _riga('Ultimo avvio richiesto', _data(pod?['ultimoAvvioRichiesto'])),
+                if (accesoDa != null && accesoDa.inHours >= 3)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      '⚠️ Acceso ininterrottamente da ${accesoDa.inHours}h: controlla se serve ancora.',
+                      style: const TextStyle(color: Colors.orangeAccent, fontSize: 12),
+                    ),
+                  ),
+                if (storico.isNotEmpty) ...[
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8, bottom: 2),
+                    child: Text('Storico accensioni/spegnimenti', style: TextStyle(color: Colors.white60, fontSize: 12, fontWeight: FontWeight.w600)),
+                  ),
+                  for (final s in storico.take(8).whereType<Map>()) _storicoRiga(s),
+                ],
                 _titolo('Addestramento di Aehtra'),
                 _riga('Lezioni totali', '${addestramento?['lezioniTotali'] ?? 0}'),
                 _riga('Insegnate da Andrei', '${addestramento?['insegnateDaAndrei'] ?? 0}'),
@@ -358,6 +481,7 @@ class _AdminState extends State<_Admin> {
                 _riga('Enigmi dal gioco', '${addestramento?['giocoEnigmi'] ?? 0}'),
                 _riga('Riaddestramenti (LoRA)', '${addestramento?['riaddestramenti'] ?? 0}'),
                 _riga('Ultimo riaddestramento', _data(addestramento?['riaddestramentoData'])),
+                _riga('Correzioni non ancora incorporate', '${addestramento?['correzioniNonIncorporate'] ?? 0}'),
                 _titolo('Sicurezza'),
                 _riga('Redazioni nome creatore', '${sicurezza?['nomeRedattoTotale'] ?? 0}'),
                 _riga('Ultima redazione', _data(sicurezza?['nomeRedattoData'])),
