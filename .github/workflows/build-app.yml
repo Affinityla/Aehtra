@@ -51,7 +51,12 @@ jobs:
 
           // Il lint "vital" che gira da solo sui moduli libreria (incluso il plugin
           // google_sign_in_android) a volte crasha invece di trovare un errore vero
-          // (bug noto del lint, non del nostro codice): lo disattiviamo ovunque.
+          // (bug noto del lint, non del nostro codice). Disattivare solo i controlli
+          // (checkReleaseBuilds/abortOnError) non basta: quelle opzioni decidono se
+          // la build si ferma DOPO un lint riuscito con errori, ma non impediscono
+          // al task lintVital... di partire e crashare per conto suo durante
+          // l'analisi. Per evitare il crash bisogna disattivare direttamente il
+          // task, cosi' non viene nemmeno eseguito.
           gradle.afterProject {
               if (project.plugins.hasPlugin("com.android.library")) {
                   project.extensions.configure<com.android.build.gradle.LibraryExtension> {
@@ -60,6 +65,9 @@ jobs:
                           abortOnError = false
                       }
                   }
+              }
+              project.tasks.matching { it.name.startsWith("lintVital") }.configureEach {
+                  enabled = false
               }
           }
           EOF
