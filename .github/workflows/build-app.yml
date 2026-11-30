@@ -39,6 +39,12 @@ jobs:
         run: |
           sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' android/app/src/main/AndroidManifest.xml
           sed -i 's#android:label="[^"]*"#android:label="Aehtra"#' android/app/src/main/AndroidManifest.xml
+      - name: Collega Firebase (notifiche push)
+        run: |
+          cp firebase/google-services.json android/app/google-services.json
+          sed -i 's#id("org.jetbrains.kotlin.android") version "[^"]*" apply false#&\n    id("com.google.gms.google-services") version "4.6.0" apply false#' android/settings.gradle.kts
+          sed -i 's#id("dev.flutter.flutter-gradle-plugin")#&\n    id("com.google.gms.google-services")#' android/app/build.gradle.kts
+          sed -i 's#minSdk = flutter.minSdkVersion#minSdk = 23#' android/app/build.gradle.kts
       - run: flutter pub get
       - name: Icona e schermata di avvio
         run: |
@@ -65,6 +71,8 @@ jobs:
         run: flutter create --platforms=android,ios --org com.affinityla --project-name aehtra .
       - name: Nome app
         run: /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Aehtra" ios/Runner/Info.plist
+      - name: Collega Firebase (notifiche push)
+        run: cp firebase/GoogleService-Info.plist ios/Runner/GoogleService-Info.plist
       - run: flutter pub get
       - name: Icona e schermata di avvio
         run: |
