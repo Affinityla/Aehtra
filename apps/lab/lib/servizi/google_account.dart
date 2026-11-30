@@ -10,6 +10,16 @@ import 'package:google_sign_in/google_sign_in.dart';
 const _kGoogleWebClientId =
     '35793393749-gqsv32q9mogrqhm95k3dq4bevmd6tei2.apps.googleusercontent.com';
 
+/// Client ID iOS (lo stesso dentro CLIENT_ID in GoogleService-Info.plist).
+/// Va passato esplicitamente qui: senza, su alcune versioni del plugin
+/// google_sign_in la SDK nativa di Google non trova nessuna configurazione
+/// attiva e l'app si chiude di colpo (crash nativo "No active configuration.
+/// Make sure GIDClientID is set in Info.plist."), invece di restituire un
+/// errore gestibile da Dart. Passandolo qui non serve affidarsi al
+/// riconoscimento automatico di GoogleService-Info.plist.
+const _kGoogleIosClientId =
+    '35793393749-3e0tmmq2n3691sat0humlcq9pvpcm6ua.apps.googleusercontent.com';
+
 /// "Accedi con Google", per ora solo su iOS (vedi nota sulla firma instabile
 /// delle build Android in CI, che rende il SHA-1 di Google non affidabile).
 /// Alla prima volta crea un account leggero lato server col nome preso dal
@@ -18,6 +28,7 @@ Future<EsitoAccount> accediConGoogle(Server server) async {
   try {
     final google = GoogleSignIn(
       scopes: const ['email'],
+      clientId: _kGoogleIosClientId,
       serverClientId: _kGoogleWebClientId,
     );
     final account = await google.signIn();

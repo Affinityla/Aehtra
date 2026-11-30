@@ -103,10 +103,17 @@ jobs:
       - name: Schema URL per "Accedi con Google"
         run: |
           REVERSED=$(/usr/libexec/PlistBuddy -c "Print :REVERSED_CLIENT_ID" firebase/GoogleService-Info.plist)
+          CLIENTID=$(/usr/libexec/PlistBuddy -c "Print :CLIENT_ID" firebase/GoogleService-Info.plist)
           /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" ios/Runner/Info.plist
           /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0 dict" ios/Runner/Info.plist
           /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" ios/Runner/Info.plist
           /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string $REVERSED" ios/Runner/Info.plist
+          # Rete di sicurezza in piu' oltre al clientId passato in Dart: alcune
+          # versioni della SDK nativa di Google controllano anche questa chiave,
+          # e senza di lei l'app puo' chiudersi di colpo invece di dare un
+          # errore gestibile ("No active configuration. Make sure GIDClientID
+          # is set in Info.plist.").
+          /usr/libexec/PlistBuddy -c "Add :GIDClientID string $CLIENTID" ios/Runner/Info.plist
       - run: flutter pub get
       - name: Icona e schermata di avvio
         run: |
