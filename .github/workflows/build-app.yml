@@ -88,7 +88,7 @@ jobs:
           gh release create "aehtra-android-${{ github.run_number }}" Aehtra.apk --title "Aehtra Android ${{ github.run_number }}" --notes "App Android di Aehtra (da installare a mano)."
   ios:
     needs: verifica
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     defaults: { run: { working-directory: apps/lab } }
     steps:
       - uses: actions/checkout@v4
