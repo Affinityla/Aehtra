@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import '../tema.dart';
+import 'personalita.dart';
 
 /// Pannello admin dell'app Aehtra Lab: visibile solo a chi ha la chiave admin
 /// in archivio (arriva da sola accedendo con Google col tuo account, vedi
@@ -921,6 +922,15 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
             style: const TextStyle(color: Colors.orangeAccent, fontSize: 12),
           ),
         ),
+      _titolo('Personalità'),
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.face_retouching_natural, color: kOro),
+        title: Text('Carattere e voce di Aehtra', style: TextStyle(color: _cTesto, fontSize: 14)),
+        subtitle: Text('Come risponde e come suona', style: TextStyle(color: _cTesto60, fontSize: 12)),
+        trailing: Icon(Icons.chevron_right, color: _cTesto38),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PersonalitaPage(aehtra: widget.aehtra))),
+      ),
       _titolo('Costi'),
       // La tariffa arriva da sola dal pod acceso (campo "cost" di RunPod):
       // niente più da inserire a mano (30/11/2026, richiesta di Andrei).
