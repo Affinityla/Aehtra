@@ -152,21 +152,44 @@ class Aehtra {
     feedback.invia();
   }
 
+  static const _podControlloValido = Duration(seconds: 15);
+  bool? _podAcceso;
+  DateTime? _podControllatoA;
   DateTime? _battutePausaFino;
+
+  /// Dice se il pod è acceso e pronto, SENZA mai provare ad accenderlo: usa
+  /// solo /salute (vedi Modello.prova), la stessa rotta del pannello pod.
+  /// Il risultato resta in cache per non controllare a ogni battuta.
+  Future<bool> _podGiaAcceso() async {
+    final ora = DateTime.now();
+    final ultimo = _podControllatoA;
+    if (_podAcceso != null && ultimo != null && ora.difference(ultimo) < _podControlloValido) return _podAcceso!;
+    try {
+      await modello.prova();
+      _podAcceso = true;
+    } catch (_) {
+      _podAcceso = false;
+    }
+    _podControllatoA = ora;
+    return _podAcceso!;
+  }
 
   /// Chiede ad Aehtra una battuta nella voce di un personaggio (vedi personaggi.dart):
   /// lei resta la regista, ma la scrive nel suo tono. Non tocca la cronologia
   /// della chat principale. Registra la battuta nel feedback per il pannello
-  /// admin (idea "portare i personaggi dentro aehtra_core"). Null se il
-  /// modello non è raggiungibile.
+  /// admin (idea "portare i personaggi dentro aehtra_core").
   ///
-  /// Se il pod è spento, il server prova comunque ad accenderlo a ogni
-  /// chiamata a /api/aehtra/chat (anche per le richieste di gioco): per non
-  /// svegliarlo solo per una battuta di contorno, dopo un fallimento questo
-  /// metodo resta in pausa un minuto e torna null subito, senza nemmeno provare.
-  Future<String?> battutaPersonaggio(Personaggio p, String situazione, {String? parola}) async {
+  /// Decisione di Andrei: i personaggi non devono MAI accendere il pod da
+  /// soli. Se non risulta già acceso (controllo di sola lettura, in cache)
+  /// torna subito una delle frasi di default del personaggio, senza nemmeno
+  /// provare a chiedere ad Aehtra. Lo stesso succede se, pur risultando
+  /// acceso, la richiesta vera e propria fallisce comunque (pod spentosi
+  /// nel frattempo): in quel caso la pausa impedisce anche di ricontrollare
+  /// per un minuto.
+  Future<String> battutaPersonaggio(Personaggio p, String situazione, {String? parola}) async {
     final pausa = _battutePausaFino;
-    if (pausa != null && DateTime.now().isBefore(pausa)) return null;
+    if (pausa != null && DateTime.now().isBefore(pausa)) return p.frasaDefault();
+    if (!await _podGiaAcceso()) return p.frasaDefault();
     try {
       final testo = await modello.chiediBattuta(p, situazione, parola: parola);
       await feedback.aggiungi({
@@ -180,7 +203,7 @@ class Aehtra {
       return testo;
     } catch (_) {
       _battutePausaFino = DateTime.now().add(const Duration(minutes: 1));
-      return null;
+      return p.frasaDefault();
     }
   }
 

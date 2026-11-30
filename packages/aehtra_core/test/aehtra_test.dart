@@ -15,6 +15,7 @@ class ServerFinto {
   bool acceso;
   bool podAcceso = true;
   String? percorso;
+  int chiamateSalute = 0;
   final ricevuti = <Map<String, dynamic>>[];
   ServerFinto({this.acceso = true});
 
@@ -25,8 +26,14 @@ class ServerFinto {
           ricevuti.addAll((jsonDecode(req.body) as List).cast<Map<String, dynamic>>());
           return json({'n': ricevuti.length});
         }
-        if (req.url.path == '/salute') return json({'pronto': true});
-        if (req.url.path == '/api/aehtra/salute') return json(podAcceso ? {'pronto': true, 'acceso': true} : {'pronto': false, 'acceso': false});
+        if (req.url.path == '/salute') {
+          chiamateSalute++;
+          return json({'pronto': true});
+        }
+        if (req.url.path == '/api/aehtra/salute') {
+          chiamateSalute++;
+          return json(podAcceso ? {'pronto': true, 'acceso': true} : {'pronto': false, 'acceso': false});
+        }
         if (req.url.path == '/api/aehtra/chat' && !podAcceso) {
           return json({'errore': 'Nessun modello collegato al momento (pod spento).'}, 503);
         }
@@ -138,7 +145,7 @@ void main() {
     expect(a.memoria.ricorda('capitale della francia')?.a, 'Parigi.');
   });
 
-  test('battuta di un personaggio: tono nel prompt, non tocca la chat, va nel feedback', () async {
+  test('pod già acceso: battuta vera, tono nel prompt, non tocca la chat, va nel feedback', () async {
     final s = ServerFinto();
     final a = await nuova(s);
     final testo = await a.battutaPersonaggio(personaggioPerId('nova')!, 'ha indovinato al primo tentativo', parola: 'sole');
@@ -152,19 +159,35 @@ void main() {
     expect(s.ricevuti.last['personaggio'], 'nova');
   });
 
-  test('personaggio sconosciuto o server spento: nessuna battuta', () async {
-    final s = ServerFinto()..acceso = false;
-    final a = await nuova(s);
-    expect(await a.battutaPersonaggio(personaggioPerId('atlas')!, 'ha sbagliato tre volte'), isNull);
+  test('personaggio sconosciuto', () {
     expect(personaggioPerId('nyx'), isNull);
   });
 
-  test('dopo un fallimento, le battute restano in pausa senza riprovare a svegliare il pod', () async {
-    final s = ServerFinto()..acceso = false;
+  test('pod spento: frase di default, mai una richiesta di chat (il personaggio non lo accende)', () async {
+    final s = ServerFinto()..podAcceso = false;
+    final a = await nuova(s, url: '');
+    final p = personaggioPerId('atlas')!;
+    final testo = await a.battutaPersonaggio(p, 'ha sbagliato tre volte');
+    expect(p.frasiDefault, contains(testo));
+    expect(s.ultima, isNull); // mai arrivata una richiesta di chat
+  });
+
+  test('il controllo del pod resta in cache: niente nuove /salute a ogni battuta', () async {
+    final s = ServerFinto()..podAcceso = false;
+    final a = await nuova(s, url: '');
+    await a.battutaPersonaggio(personaggioPerId('loki')!, 'primo tentativo');
+    final dopoUna = s.chiamateSalute;
+    await a.battutaPersonaggio(personaggioPerId('loki')!, 'secondo tentativo');
+    expect(s.chiamateSalute, dopoUna); // la seconda battuta ha usato la cache
+  });
+
+  test('dopo un fallimento della chat (pod spentosi a metà), pausa di un minuto con frase di default', () async {
+    final s = ServerFinto();
     final a = await nuova(s);
-    expect(await a.battutaPersonaggio(personaggioPerId('loki')!, 'ha sbagliato'), isNull);
-    s.acceso = true; // il pod si accende di nuovo, ma siamo ancora in pausa
-    expect(await a.battutaPersonaggio(personaggioPerId('loki')!, 'riprova'), isNull);
-    expect(s.ultima, isNull); // la seconda chiamata non ha nemmeno provato
+    await a.battutaPersonaggio(personaggioPerId('loki')!, 'ha sbagliato'); // conferma il pod acceso (in cache)
+    s.acceso = false; // ora la chat vera fallisce
+    final p = personaggioPerId('loki')!;
+    final testo = await a.battutaPersonaggio(p, 'riprova');
+    expect(p.frasiDefault, contains(testo));
   });
 }

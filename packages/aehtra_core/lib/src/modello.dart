@@ -195,10 +195,9 @@ class Modello {
       'temperature': 0.85,
       'max_tokens': 80,
       // Richiesta di gioco: il server la tratta più leggera (niente note di
-      // stato aggiunte al prompt, max_tokens più basso). Il server prova
-      // comunque a riaccendere il pod se è spento, qualunque sia questo
-      // flag: la pausa per non martellarlo a ogni battuta è lato app, in
-      // battutaPersonaggio() (aehtra.dart).
+      // stato aggiunte al prompt, max_tokens più basso). Chi chiama questo
+      // metodo (battutaPersonaggio in aehtra.dart) controlla già PRIMA che
+      // il pod sia acceso, senza mai provare ad accenderlo da solo.
       'gioco': true,
     });
     if (manuale) {
