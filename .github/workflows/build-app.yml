@@ -25,6 +25,7 @@ jobs:
           flutter analyze --no-fatal-infos
   android:
     needs: verifica
+    if: false # disattivato: per ora si lavora solo su iOS
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: apps/lab } }
     steps:
