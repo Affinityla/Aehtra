@@ -152,12 +152,21 @@ class Aehtra {
     feedback.invia();
   }
 
+  DateTime? _battutePausaFino;
+
   /// Chiede ad Aehtra una battuta nella voce di un personaggio (vedi personaggi.dart):
   /// lei resta la regista, ma la scrive nel suo tono. Non tocca la cronologia
   /// della chat principale. Registra la battuta nel feedback per il pannello
   /// admin (idea "portare i personaggi dentro aehtra_core"). Null se il
   /// modello non è raggiungibile.
+  ///
+  /// Se il pod è spento, il server prova comunque ad accenderlo a ogni
+  /// chiamata a /api/aehtra/chat (anche per le richieste di gioco): per non
+  /// svegliarlo solo per una battuta di contorno, dopo un fallimento questo
+  /// metodo resta in pausa un minuto e torna null subito, senza nemmeno provare.
   Future<String?> battutaPersonaggio(Personaggio p, String situazione, {String? parola}) async {
+    final pausa = _battutePausaFino;
+    if (pausa != null && DateTime.now().isBefore(pausa)) return null;
     try {
       final testo = await modello.chiediBattuta(p, situazione, parola: parola);
       await feedback.aggiungi({
@@ -169,6 +178,7 @@ class Aehtra {
       });
       return testo;
     } catch (_) {
+      _battutePausaFino = DateTime.now().add(const Duration(minutes: 1));
       return null;
     }
   }

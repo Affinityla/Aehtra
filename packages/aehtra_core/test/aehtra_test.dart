@@ -158,4 +158,13 @@ void main() {
     expect(await a.battutaPersonaggio(personaggioPerId('atlas')!, 'ha sbagliato tre volte'), isNull);
     expect(personaggioPerId('nyx'), isNull);
   });
+
+  test('dopo un fallimento, le battute restano in pausa senza riprovare a svegliare il pod', () async {
+    final s = ServerFinto()..acceso = false;
+    final a = await nuova(s);
+    expect(await a.battutaPersonaggio(personaggioPerId('loki')!, 'ha sbagliato'), isNull);
+    s.acceso = true; // il pod si accende di nuovo, ma siamo ancora in pausa
+    expect(await a.battutaPersonaggio(personaggioPerId('loki')!, 'riprova'), isNull);
+    expect(s.ultima, isNull); // la seconda chiamata non ha nemmeno provato
+  });
 }
