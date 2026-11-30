@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
@@ -166,7 +167,11 @@ class Modello {
   /// Come in [prova]: qualunque problema con l'indirizzo manuale fa ripiegare
   /// sul collegamento automatico, in modo che un indirizzo vecchio o sbagliato
   /// dimenticato nelle impostazioni non blocchi Aehtra.
-  Future<String> chiedi(List<Turno> storia) async {
+  ///
+  /// Con [onPezzo] la risposta arriva in streaming (30/11/2026): [onPezzo]
+  /// riceve il testo scritto finora a ogni nuovo pezzo, e il Future restituisce
+  /// la risposta completa alla fine.
+  Future<String> chiedi(List<Turno> storia, {void Function(String testoFinora)? onPezzo}) async {
     final nome = nomeUtente;
     final chiScrive = nome.isEmpty
         ? 'Non sai con certezza chi ti sta scrivendo in questa chat: non dare per scontato che sia '
@@ -195,10 +200,58 @@ class Modello {
         // qualunque problema con l'indirizzo manuale: si prova comunque quello automatico
       }
     }
+    if (onPezzo != null) return _chiediInStreaming(corpo, onPezzo);
     final r = await _http
         .post(Uri.parse('$serverBase/api/aehtra/chat'), headers: _intestazioniAutomatiche, body: corpo)
         .timeout(const Duration(seconds: 60));
     return _leggiChat(r);
+  }
+
+  /// Chat in streaming: legge gli eventi SSE "data: {choices:[{delta:{content}}]}"
+  /// del server. Se il server risponde invece con un JSON normale (pod che si
+  /// sta caricando, errore), lo si legge come una risposta intera.
+  Future<String> _chiediInStreaming(String corpoJson, void Function(String) onPezzo) async {
+    final corpo = jsonDecode(corpoJson) as Map<String, dynamic>..['stream'] = true;
+    final rq = http.Request('POST', Uri.parse('$serverBase/api/aehtra/chat'))
+      ..headers.addAll(_intestazioniAutomatiche)
+      ..body = jsonEncode(corpo);
+    final r = await _http.send(rq).timeout(const Duration(seconds: 60));
+    final tipo = r.headers['content-type'] ?? '';
+    if (!tipo.contains('event-stream')) {
+      return _leggiChat(await http.Response.fromStream(r).timeout(const Duration(seconds: 60)));
+    }
+    final grezzo = StringBuffer();
+    var resto = '';
+    String? errore;
+    await for (final pezzo in r.stream.transform(utf8.decoder).timeout(const Duration(seconds: 60))) {
+      resto += pezzo;
+      int i;
+      while ((i = resto.indexOf('\n\n')) >= 0) {
+        final blocco = resto.substring(0, i);
+        resto = resto.substring(i + 2);
+        for (final riga in blocco.split('\n')) {
+          if (!riga.startsWith('data:')) continue;
+          final dati = riga.substring(5).trim();
+          if (dati.isEmpty || dati == '[DONE]') continue;
+          try {
+            final j = jsonDecode(dati) as Map<String, dynamic>;
+            if (j['errore'] != null) {
+              errore = j['errore'] as String;
+              continue;
+            }
+            final delta = ((j['choices'] as List).first as Map)['delta'] as Map?;
+            final c = delta?['content'] as String?;
+            if (c != null && c.isNotEmpty) {
+              grezzo.write(c);
+              onPezzo(pulisci(grezzo.toString()));
+            }
+          } catch (_) {}
+        }
+      }
+    }
+    final testo = pulisci(grezzo.toString());
+    if (testo.isEmpty) throw errore ?? 'Il modello ha dato una risposta vuota.';
+    return testo;
   }
 
   /// La voce di Aehtra (30/11/2026): trasforma una frase in audio WAV con la

@@ -34,6 +34,7 @@ class _ChatPageState extends State<ChatPage> {
   Lettore? _lettore;
   bool _voceAttiva = true;
   bool _ascolto = false;
+  bool _conversazione = false; // conversazione a voce continua (microfono)
   String _dettato = '';
 
   static const _sug = [
@@ -67,7 +68,8 @@ class _ChatPageState extends State<ChatPage> {
     if (!mounted) return;
     setState(() {
       _aehtra = a;
-      _voceAttiva = a.archivio.leggi('voce-attiva') != '0';
+      // La voce parte spenta: parla solo se chi usa l'app la accende.
+      _voceAttiva = a.archivio.leggi('voce-attiva') == '1';
       _lettore = Lettore(a.modello)..onCambio = () { if (mounted) setState(() {}); };
     });
     _controllaModello();
@@ -186,7 +188,7 @@ class _ChatPageState extends State<ChatPage> {
     final q = (testo ?? _ctl.text).trim();
     final a = _aehtra;
     if (q.isEmpty || a == null || _occupata) return;
-    _lettore?.ferma();
+    await _lettore?.ferma();
     if (_ascolto) await _fermaAscolto(invia: false);
     HapticFeedback.lightImpact();
     _ctl.clear();
@@ -197,25 +199,50 @@ class _ChatPageState extends State<ChatPage> {
       _msgs.add(Msg(false, 'Aehtra sta pensando…', pensa: true));
     });
     _giu();
-    final r = await a.rispondi(q);
+    // Parla solo se chi usa l'app l'ha chiesto: altoparlante acceso o
+    // conversazione a voce in corso.
+    final parla = _voceAttiva || _conversazione;
+    if (parla) await _lettore?.inizia();
+    // Streaming: la bolla si riempie mentre Aehtra scrive, e la voce legge
+    // ogni frase appena è conclusa.
+    final r = await a.rispondi(q, onPezzo: (finora) {
+      if (!mounted) return;
+      setState(() {
+        final i = _msgs.lastIndexWhere((x) => x.pensa || x.inDiretta);
+        final m = Msg(false, finora, inDiretta: true);
+        if (i >= 0) {
+          _msgs[i] = m;
+        } else {
+          _msgs.add(m);
+        }
+      });
+      if (parla) _lettore?.aggiungi(finora);
+      _giu();
+    });
     if (r.fonte == Fonte.modello) {
       HapticFeedback.selectionClick();
       _statoModello = 'Accesa';
     }
     if (!mounted) return;
     setState(() {
-      _msgs.removeWhere((x) => x.pensa);
+      _msgs.removeWhere((x) => x.pensa || x.inDiretta);
       _msgs.add(Msg.daRisposta(r, q));
       _occupata = false;
     });
     _giu();
-    if (_voceAttiva && r.fonte == Fonte.modello) _leggi(r.testo);
-  }
-
-  Future<void> _leggi(String testo) async {
-    final errore = await _lettore?.leggi(testo);
+    String? errore;
+    if (parla && r.fonte == Fonte.modello) {
+      errore = await _lettore?.concludi(r.testo);
+    } else if (parla) {
+      await _lettore?.ferma();
+    }
     if (errore != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Voce: $errore'), duration: const Duration(seconds: 3)));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Voce: $errore'), duration: const Duration(seconds: 4)));
+    }
+    // Conversazione a voce: finito di parlare, torna ad ascoltare.
+    if (_conversazione && mounted) {
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (_conversazione && mounted && !_occupata) _ascolta();
     }
   }
 
@@ -227,12 +254,15 @@ class _ChatPageState extends State<ChatPage> {
     await a.archivio.scrivi('voce-attiva', _voceAttiva ? '1' : '0');
   }
 
-  /// Tocchi il microfono: Aehtra smette di parlare e ti ascolta. Quando fai una
-  /// pausa il testo dettato parte da solo; ritoccando il microfono lo mandi subito.
+  /// Il microfono accende e spegne la conversazione a voce: finché è attiva,
+  /// Aehtra ti ascolta, risponde a voce e poi torna ad ascoltarti.
   Future<void> _microfono() async {
-    if (_ascolto) return _fermaAscolto(invia: true);
-    if (_occupata) return;
-    await _lettore?.ferma();
+    if (_conversazione) {
+      setState(() => _conversazione = false);
+      await _fermaAscolto(invia: false);
+      await _lettore?.ferma();
+      return;
+    }
     if (!await Dettatura.prepara()) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -240,6 +270,13 @@ class _ChatPageState extends State<ChatPage> {
       return;
     }
     HapticFeedback.mediumImpact();
+    await _lettore?.ferma();
+    setState(() => _conversazione = true);
+    if (!_occupata) _ascolta();
+  }
+
+  Future<void> _ascolta() async {
+    if (!_conversazione || _ascolto || !mounted) return;
     setState(() {
       _ascolto = true;
       _dettato = '';
@@ -260,7 +297,13 @@ class _ChatPageState extends State<ChatPage> {
     final testo = _dettato.trim();
     if (!mounted) return;
     setState(() => _ascolto = false);
-    if (invia && testo.isNotEmpty) await _invia(testo);
+    if (invia && testo.isNotEmpty) {
+      await _invia(testo);
+    } else if (invia && _conversazione) {
+      // silenzio: si riascolta
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      _ascolta();
+    }
   }
 
   @override
@@ -371,7 +414,7 @@ class _ChatPageState extends State<ChatPage> {
               textInputAction: TextInputAction.send,
               onSubmitted: (_) => _invia(),
               decoration: InputDecoration(
-                hintText: _ascolto ? 'Ti ascolto…' : 'Scrivi ad Aehtra…',
+                hintText: _ascolto ? 'Ti ascolto…' : (_conversazione ? 'Conversazione a voce…' : 'Scrivi ad Aehtra…'),
                 filled: true,
                 fillColor: kBarra,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -383,11 +426,11 @@ class _ChatPageState extends State<ChatPage> {
           const SizedBox(width: 8),
           CircleAvatar(
             radius: 23,
-            backgroundColor: _ascolto ? Colors.redAccent : kBarra,
+            backgroundColor: _conversazione ? (_ascolto ? Colors.redAccent : const Color(0xFF8A2A3A)) : kBarra,
             child: IconButton(
-              icon: Icon(_ascolto ? Icons.mic : Icons.mic_none, color: _ascolto ? Colors.white : kOro),
-              tooltip: _ascolto ? 'Ti ascolto… tocca per inviare' : 'Parla con Aehtra',
-              onPressed: _occupata ? null : _microfono,
+              icon: Icon(_conversazione ? Icons.mic : Icons.mic_none, color: _conversazione ? Colors.white : kOro),
+              tooltip: _conversazione ? 'Conversazione a voce attiva: tocca per terminare' : 'Parla con Aehtra',
+              onPressed: _microfono,
             ),
           ),
           const SizedBox(width: 8),

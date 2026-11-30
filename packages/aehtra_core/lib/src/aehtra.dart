@@ -98,7 +98,8 @@ class Aehtra {
   }
 
   /// Risponde: prima il suo modello, se non è raggiungibile memoria e piccola rete.
-  Future<Risposta> rispondi(String domanda) async {
+  /// Con [onPezzo] la risposta del modello arriva man mano (streaming).
+  Future<Risposta> rispondi(String domanda, {void Function(String testoFinora)? onPezzo}) async {
     final q = domanda.trim();
     if (q.isEmpty) return const Risposta('', Fonte.nessuna);
     _ricordaTurno(Turno(true, q));
@@ -107,7 +108,7 @@ class Aehtra {
     if (modello.configurato) {
       try {
         final cronometro = Stopwatch()..start();
-        final a = await modello.chiedi(storia);
+        final a = await modello.chiedi(storia, onPezzo: onPezzo);
         cronometro.stop();
         _ricordaTurno(Turno(false, a));
         await memoria.impara(q, a);

@@ -10,7 +10,9 @@ class Msg {
   final bool pensa;
   /// Per le risposte di Aehtra: la domanda a cui rispondono (serve per correggerle).
   final String? domanda;
-  Msg(this.io, this.testo, {this.nota, this.pensa = false, this.domanda});
+  /// Risposta che Aehtra sta ancora scrivendo (streaming).
+  final bool inDiretta;
+  Msg(this.io, this.testo, {this.nota, this.pensa = false, this.domanda, this.inDiretta = false});
 
   /// Messaggio di Aehtra con la nota giusta secondo da dove arriva la risposta.
   factory Msg.daRisposta(Risposta r, String domanda) => Msg(false, r.testo, domanda: domanda, nota: switch (r.fonte) {

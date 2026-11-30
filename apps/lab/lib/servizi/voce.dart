@@ -89,41 +89,111 @@ class Lettore {
         .toList();
   }
 
-  /// Legge [testo] ad alta voce. Restituisce un messaggio d'errore se la voce
-  /// non è disponibile (pod spento, voce ancora in caricamento), altrimenti null.
+  /// Legge [testo] ad alta voce tutto insieme. Restituisce un messaggio
+  /// d'errore se la voce non è disponibile, altrimenti null a lettura finita.
   Future<String?> leggi(String testo) async {
+    await inizia();
+    aggiungi(testo);
+    return concludi();
+  }
+
+  // --- Lettura in diretta (streaming, 30/11/2026) ---------------------------
+  // inizia() → aggiungi(testoFinora) a ogni pezzo → concludi(): ogni frase
+  // completa viene sintetizzata e suonata appena pronta, mentre Aehtra sta
+  // ancora scrivendo il resto.
+  final List<_Frase> _coda = [];
+  int _consumato = 0;
+  bool _chiusa = true;
+  Completer<void>? _novita;
+  Completer<String?>? _finito;
+
+  Future<void> inizia() async {
     await ferma();
-    final giro = ++_giro;
-    final elenco = frasi(testo);
-    if (elenco.isEmpty) return null;
+    _giro++;
+    _coda.clear();
+    _consumato = 0;
+    _chiusa = false;
+    _finito = Completer<String?>();
+    _ciclo(_giro);
+  }
+
+  /// [testoFinora] è tutto il testo scritto finora: si prendono le frasi nuove
+  /// già concluse (punto, ! o ? seguiti da spazio).
+  void aggiungi(String testoFinora, {bool tutto = false}) {
+    if (_chiusa || testoFinora.length <= _consumato) return;
+    final nuovo = testoFinora.substring(_consumato);
+    var fine = nuovo.length;
+    if (!tutto) {
+      final m = RegExp(r'[.!?…]["»”)]?\s').allMatches(nuovo);
+      if (m.isEmpty) return;
+      fine = m.last.end;
+      if (fine < 40 && !nuovo.contains('\n')) return; // aspetta un pezzo più lungo all'inizio
+    }
+    final pezzo = nuovo.substring(0, fine);
+    _consumato += fine;
+    _coda.addAll(frasi(pezzo).map(_Frase.new));
+    _segnala();
+  }
+
+  /// Il testo è finito: legge anche l'ultimo pezzo. Il Future si completa
+  /// quando ha finito di parlare (null) o con il messaggio d'errore.
+  Future<String?> concludi([String? testoCompleto]) {
+    if (testoCompleto != null) aggiungi(testoCompleto, tutto: true);
+    _chiusa = true;
+    _segnala();
+    return _finito?.future ?? Future.value(null);
+  }
+
+  void _segnala() {
+    final n = _novita;
+    if (n != null && !n.isCompleted) n.complete();
+  }
+
+  Future<void> _ciclo(int giro) async {
     _imposta(true);
+    String? errore;
     try {
-      Future<Uint8List> prossima = _modello.parla(elenco.first);
-      for (var i = 0; i < elenco.length; i++) {
-        final audio = await prossima;
-        if (giro != _giro) return null;
-        if (i + 1 < elenco.length) prossima = _modello.parla(elenco[i + 1]);
+      var i = 0;
+      while (giro == _giro) {
+        if (_coda.isEmpty) {
+          if (_chiusa) break;
+          _novita = Completer<void>();
+          await Future.any([_novita!.future, _attendiStop(giro)]);
+          continue;
+        }
+        final frase = _coda.removeAt(0);
+        final audio = await (frase.audio ??= _modello.parla(frase.testo));
+        if (giro != _giro) break;
+        // mentre questa suona, si prepara già la successiva
+        if (_coda.isNotEmpty) _coda.first.audio ??= _modello.parla(_coda.first.testo);
+        // Su iOS il lettore deve riconoscere il formato: con i byte grezzi
+        // non suonava nulla. Ogni frase va in un file .wav temporaneo.
+        final file = await _fileTemporaneo(i++ % 3);
+        await file.writeAsBytes(audio, flush: true);
         final fine = Completer<void>();
         final sub = _player.onPlayerComplete.listen((_) {
           if (!fine.isCompleted) fine.complete();
         });
-        // Su iOS il lettore deve riconoscere il formato: passandogli i byte
-        // grezzi non capiva che era un WAV e non suonava nulla (30/11/2026).
-        // Si salva quindi ogni frase in un file .wav temporaneo e si suona quello.
-        final file = await _fileTemporaneo(i % 3);
-        await file.writeAsBytes(audio, flush: true);
+        // Dopo il microfono iOS tende a mandare l'audio all'auricolare (quasi
+        // muto): si chiede ogni volta l'altoparlante.
+        try {
+          await _player.setAudioContext(AudioContextConfig(route: AudioContextConfigRoute.speaker).build());
+        } catch (_) {}
         await _player.play(DeviceFileSource(file.path));
         await Future.any([fine.future, _attendiStop(giro)]);
         await sub.cancel();
-        if (giro != _giro) return null;
       }
-      return null;
     } catch (e) {
-      if (e is String) return e;
-      final testo = e.toString();
-      return 'La voce di Aehtra non è disponibile: ${testo.length > 160 ? testo.substring(0, 160) : testo}';
+      if (e is String) {
+        errore = e;
+      } else {
+        final testo = e.toString();
+        errore = 'La voce di Aehtra non è disponibile: ${testo.length > 160 ? testo.substring(0, 160) : testo}';
+      }
     } finally {
       if (giro == _giro) _imposta(false);
+      final f = _finito;
+      if (f != null && !f.isCompleted) f.complete(errore);
     }
   }
 
@@ -141,6 +211,10 @@ class Lettore {
 
   Future<void> ferma() async {
     _giro++;
+    _chiusa = true;
+    _segnala();
+    final f = _finito;
+    if (f != null && !f.isCompleted) f.complete(null);
     try {
       await _player.stop();
     } catch (_) {}
@@ -157,4 +231,10 @@ class Lettore {
     _giro++;
     _player.dispose();
   }
+}
+
+class _Frase {
+  _Frase(this.testo);
+  final String testo;
+  Future<Uint8List>? audio;
 }
