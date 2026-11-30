@@ -114,6 +114,140 @@ class _AdminState extends State<_Admin> {
     }
   }
 
+  /// Aggiunge/modifica/rimuove una voce del registro chiavi API (RunPod,
+  /// Cloudflare, Anthropic, Gemini...). È solo un promemoria di quando sono
+  /// state create o ruotate: non genera davvero nuove chiavi, va fatto a
+  /// mano dalla console del fornitore (RunPod non offre un'API per crearle).
+  Future<void> _azioneChiave(Map<String, dynamic> corpo) async {
+    final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
+    if (chiave.isEmpty) return;
+    try {
+      final base = widget.aehtra.modello.serverBase;
+      await _http
+          .post(
+            Uri.parse('$base/api/aehtra/chiavi?k=${Uri.encodeComponent(chiave)}'),
+            headers: const {'content-type': 'application/json'},
+            body: jsonEncode(corpo),
+          )
+          .timeout(const Duration(seconds: 15));
+      await _carica();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Operazione non riuscita: controlla la connessione.')),
+      );
+    }
+  }
+
+  Future<void> _dialogoChiave([Map? esistente]) async {
+    final nome = TextEditingController(text: esistente?['nome'] as String? ?? '');
+    final note = TextEditingController(text: esistente?['note'] as String? ?? '');
+    DateTime? scadenza = esistente?['scadenza'] != null
+        ? DateTime.fromMillisecondsSinceEpoch((esistente!['scadenza'] as num).toInt())
+        : null;
+    final risultato = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: kCarta,
+          title: Text(esistente == null ? 'Nuova chiave' : 'Modifica chiave', style: const TextStyle(color: kOro)),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: nome,
+              enabled: esistente == null,
+              style: const TextStyle(color: Colors.white),
+              decoration: const InputDecoration(labelText: 'Nome (es. RunPod, Anthropic...)'),
+            ),
+            TextField(
+              controller: note,
+              style: const TextStyle(color: Colors.white),
+              decoration: const InputDecoration(labelText: 'Note (facoltative)'),
+            ),
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(
+                child: Text(
+                  scadenza == null ? 'Nessuna scadenza impostata' : 'Scade: ${_data(scadenza!.millisecondsSinceEpoch)}',
+                  style: const TextStyle(color: Colors.white60, fontSize: 13),
+                ),
+              ),
+              TextButton(
+                onPressed: () async {
+                  final scelta = await showDatePicker(
+                    context: ctx,
+                    initialDate: scadenza ?? DateTime.now(),
+                    firstDate: DateTime(2024),
+                    lastDate: DateTime(2100),
+                  );
+                  if (scelta != null) setDialogState(() => scadenza = scelta);
+                },
+                child: const Text('Scegli data'),
+              ),
+            ]),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Salva')),
+          ],
+        ),
+      ),
+    );
+    final salva = risultato == true && nome.text.trim().isNotEmpty;
+    final corpo = salva
+        ? {
+            'azione': 'aggiungi',
+            if (esistente != null) 'id': esistente['id'],
+            'nome': nome.text.trim(),
+            if (scadenza != null) 'scadenza': scadenza!.millisecondsSinceEpoch,
+            'note': note.text.trim(),
+          }
+        : null;
+    nome.dispose();
+    note.dispose();
+    if (corpo != null) await _azioneChiave(corpo);
+  }
+
+  Widget _chiaveRiga(Map c) {
+    final scadenzaMs = c['scadenza'] as num?;
+    final ora = DateTime.now().millisecondsSinceEpoch;
+    final scaduta = scadenzaMs != null && scadenzaMs.toInt() < ora;
+    final inScadenza = scadenzaMs != null && !scaduta && scadenzaMs.toInt() - ora < 14 * 24 * 60 * 60 * 1000;
+    final colore = scaduta ? Colors.redAccent : (inScadenza ? Colors.orangeAccent : Colors.white70);
+    final note = (c['note'] as String?) ?? '';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: Text(
+              (c['nome'] as String?) ?? '—',
+              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
+            ),
+          ),
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert, size: 18, color: Colors.white38),
+            color: kCarta,
+            onSelected: (v) {
+              if (v == 'ruotata') _azioneChiave({'azione': 'ruotata', 'id': c['id']});
+              if (v == 'modifica') _dialogoChiave(c);
+              if (v == 'togli') _azioneChiave({'azione': 'togli', 'id': c['id']});
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'ruotata', child: Text('Segna come ruotata oggi')),
+              PopupMenuItem(value: 'modifica', child: Text('Modifica')),
+              PopupMenuItem(value: 'togli', child: Text('Rimuovi')),
+            ],
+          ),
+        ]),
+        Text(
+          'Creata: ${_data(c['creata'])}${scadenzaMs != null ? ' · Scade: ${_data(scadenzaMs)}' : ''}',
+          style: TextStyle(color: colore, fontSize: 12),
+        ),
+        if (note.isNotEmpty) Text(note, style: const TextStyle(color: Colors.white38, fontSize: 12)),
+      ]),
+    );
+  }
+
   String _data(Object? v) {
     if (v == null) return '—';
     try {
@@ -125,9 +259,27 @@ class _AdminState extends State<_Admin> {
     }
   }
 
-  Widget _titolo(String t) => Padding(
+  Widget _titolo(String t, {Widget? extra}) => Padding(
         padding: const EdgeInsets.only(top: 14, bottom: 6),
-        child: Text(t, style: const TextStyle(color: kOro, fontWeight: FontWeight.w700, fontSize: 15)),
+        child: Row(children: [
+          Text(t, style: const TextStyle(color: kOro, fontWeight: FontWeight.w700, fontSize: 15)),
+          if (extra != null) ...[const SizedBox(width: 8), extra],
+        ]),
+      );
+
+  /// Pallino colorato per lo stato del pod in tempo reale: verde acceso,
+  /// arancione in avvio/riavvio, grigio spento, rosso se sconosciuto/irraggiungibile.
+  Color _coloreStato(String? stato) {
+    if (stato == 'RUNNING') return Colors.greenAccent;
+    if (const {'RESTARTING', 'PENDING', 'CREATED'}.contains(stato)) return Colors.orangeAccent;
+    if (const {'EXITED', 'TERMINATED', 'STOPPED'}.contains(stato)) return Colors.white38;
+    return Colors.redAccent;
+  }
+
+  Widget _pallino(Color c) => Container(
+        width: 10,
+        height: 10,
+        decoration: BoxDecoration(color: c, shape: BoxShape.circle),
       );
 
   Widget _feedbackRiga(Map e) {
@@ -171,6 +323,8 @@ class _AdminState extends State<_Admin> {
     final pod = d?['pod'] as Map<String, dynamic>?;
     final macchina = d?['macchina'] as Map<String, dynamic>?;
     final account = (d?['account'] as List?) ?? const [];
+    final sicurezza = d?['sicurezza'] as Map<String, dynamic>?;
+    final chiavi = (d?['chiavi'] as List?) ?? const [];
 
     return Padding(
       padding: EdgeInsets.fromLTRB(18, 18, 18, 18 + MediaQuery.of(context).viewInsets.bottom),
@@ -193,7 +347,7 @@ class _AdminState extends State<_Admin> {
           if (d != null)
             Expanded(
               child: ListView(children: [
-                _titolo('Pod'),
+                _titolo('Pod', extra: _pallino(_coloreStato(macchina?['stato'] as String?))),
                 _riga('Macchina', (macchina?['stato'] as String?) ?? '—'),
                 _riga('Ultimo uso in chat', _data(pod?['ultimoUsoChat'])),
                 _riga('Ultimo avvio richiesto', _data(pod?['ultimoAvvioRichiesto'])),
@@ -204,6 +358,28 @@ class _AdminState extends State<_Admin> {
                 _riga('Enigmi dal gioco', '${addestramento?['giocoEnigmi'] ?? 0}'),
                 _riga('Riaddestramenti (LoRA)', '${addestramento?['riaddestramenti'] ?? 0}'),
                 _riga('Ultimo riaddestramento', _data(addestramento?['riaddestramentoData'])),
+                _titolo('Sicurezza'),
+                _riga('Redazioni nome creatore', '${sicurezza?['nomeRedattoTotale'] ?? 0}'),
+                _riga('Ultima redazione', _data(sicurezza?['nomeRedattoData'])),
+                Row(children: [
+                  const Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text('Chiavi API', style: TextStyle(color: kOro, fontWeight: FontWeight.w700, fontSize: 15)),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => _dialogoChiave(),
+                    icon: const Icon(Icons.add_circle_outline, color: Colors.white60),
+                    tooltip: 'Aggiungi chiave',
+                  ),
+                ]),
+                if (chiavi.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 6),
+                    child: Text('Nessuna chiave registrata ancora.', style: TextStyle(color: Colors.white60, fontSize: 13)),
+                  ),
+                for (final c in chiavi.whereType<Map>()) _chiaveRiga(c),
                 _titolo('Account registrati (${account.length})'),
                 if (account.isEmpty)
                   const Padding(
