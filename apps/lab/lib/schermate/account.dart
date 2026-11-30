@@ -26,14 +26,47 @@ class _Account extends StatefulWidget {
 class _AccountState extends State<_Account> {
   final _nome = TextEditingController();
   final _password = TextEditingController();
+  final _recupero = TextEditingController();
   String? _esito;
   bool _occupata = false;
+  bool _recuperaPassword = false;
 
   @override
   void dispose() {
     _nome.dispose();
     _password.dispose();
+    _recupero.dispose();
     super.dispose();
+  }
+
+  /// Mostra una sola volta il codice di recupero appena ricevuto, con un
+  /// avviso chiaro che non ricompare più: chi non lo salva ora non potrà
+  /// recuperare la password in futuro se la dimentica.
+  Future<void> _mostraCodiceRecupero(String codice) {
+    return showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kCarta,
+        title: const Text('Il tuo codice di recupero', style: TextStyle(color: kOro)),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text(
+            'Se un giorno dimentichi la password, questo codice te la fa resettare. '
+            'Viene mostrato una sola volta: salvalo da qualche parte adesso.',
+            style: TextStyle(color: Colors.white60, fontSize: 13),
+          ),
+          const SizedBox(height: 14),
+          SelectableText(codice, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: 1)),
+        ]),
+        actions: [
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: kOro, foregroundColor: const Color(0xFF10091F)),
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('L\'ho salvato'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _invia(String azione) async {
@@ -62,6 +95,52 @@ class _AccountState extends State<_Account> {
       await widget.aehtra.modello.impostaNomeUtente(r.nome ?? nome);
       if (r.sessione != null) await widget.aehtra.modello.impostaSessione(r.sessione!);
       setState(() => _esito = '✅ Fatto, ciao ${r.nome ?? nome}!');
+      if (r.recupero != null) await _mostraCodiceRecupero(r.recupero!);
+      if (mounted) {
+        await Future.delayed(const Duration(milliseconds: 700));
+        if (mounted) Navigator.pop(context, true);
+      }
+      return;
+    }
+    setState(() {
+      _esito = '❌ ${r.errore}';
+      _occupata = false;
+    });
+  }
+
+  Future<void> _recupera() async {
+    final nome = _nome.text.trim();
+    final codice = _recupero.text.trim();
+    final password = _password.text;
+    if (nome.length < 2) {
+      setState(() => _esito = '❌ Scrivi un nome di almeno 2 lettere.');
+      return;
+    }
+    if (codice.isEmpty) {
+      setState(() => _esito = '❌ Scrivi il codice di recupero.');
+      return;
+    }
+    if (password.length < 4) {
+      setState(() => _esito = '❌ La nuova password deve avere almeno 4 caratteri.');
+      return;
+    }
+    setState(() {
+      _occupata = true;
+      _esito = 'Recupero…';
+    });
+    final r = await registratiOAccedi(
+      Server(base: widget.aehtra.modello.serverBase),
+      azione: 'recupera',
+      nome: nome,
+      password: password,
+      recupero: codice,
+    );
+    if (!mounted) return;
+    if (r.ok) {
+      await widget.aehtra.modello.impostaNomeUtente(r.nome ?? nome);
+      if (r.sessione != null) await widget.aehtra.modello.impostaSessione(r.sessione!);
+      setState(() => _esito = '✅ Password cambiata, ciao ${r.nome ?? nome}!');
+      if (r.recupero != null) await _mostraCodiceRecupero(r.recupero!);
       if (mounted) {
         await Future.delayed(const Duration(milliseconds: 700));
         if (mounted) Navigator.pop(context, true);
@@ -101,6 +180,9 @@ class _AccountState extends State<_Account> {
   }
 
   Future<void> _esci() async {
+    // Revoca la sessione lato server PRIMA di dimenticarla in locale: dopo,
+    // quel token non farà più accendere il pod da nessun telefono.
+    await esciAccount(Server(base: widget.aehtra.modello.serverBase), widget.aehtra.modello.sessione);
     await widget.aehtra.modello.dimenticaNomeUtente();
     await widget.aehtra.modello.dimenticaSessione();
     if (mounted) Navigator.pop(context, true);
@@ -132,6 +214,28 @@ class _AccountState extends State<_Account> {
               style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
           const SizedBox(height: 14),
           TextButton(onPressed: _esci, child: const Text('Esci (torna anonima)')),
+        ] else if (_recuperaPassword) ...[
+          const Text(
+            'Scrivi il tuo nome, il codice di recupero che hai salvato alla registrazione e la nuova password.',
+            style: TextStyle(color: Colors.white60, fontSize: 13),
+          ),
+          const SizedBox(height: 10),
+          TextField(controller: _nome, autocorrect: false, decoration: _campo('Il tuo nome')),
+          const SizedBox(height: 10),
+          TextField(controller: _recupero, autocorrect: false, textCapitalization: TextCapitalization.characters, decoration: _campo('Codice di recupero')),
+          const SizedBox(height: 10),
+          TextField(controller: _password, obscureText: true, autocorrect: false, decoration: _campo('Nuova password')),
+          const SizedBox(height: 14),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: kOro, foregroundColor: const Color(0xFF10091F)),
+            onPressed: _occupata ? null : _recupera,
+            child: const Text('Cambia password'),
+          ),
+          const SizedBox(height: 6),
+          TextButton(
+            onPressed: _occupata ? null : () => setState(() { _recuperaPassword = false; _esito = null; }),
+            child: const Text('Torna indietro'),
+          ),
         ] else ...[
           TextField(controller: _nome, autocorrect: false, decoration: _campo('Il tuo nome')),
           const SizedBox(height: 10),
@@ -161,6 +265,11 @@ class _AccountState extends State<_Account> {
               label: const Text('Accedi con Google'),
             ),
           ],
+          const SizedBox(height: 6),
+          TextButton(
+            onPressed: _occupata ? null : () => setState(() { _recuperaPassword = true; _esito = null; }),
+            child: const Text('Password dimenticata?'),
+          ),
         ],
         if (_esito != null) ...[
           const SizedBox(height: 12),
