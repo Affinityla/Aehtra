@@ -26,6 +26,7 @@ class _Admin extends StatefulWidget {
 class _AdminState extends State<_Admin> {
   final _http = http.Client();
   Map<String, dynamic>? _dati;
+  List<dynamic> _feedback = const [];
   String? _errore;
   bool _carico = true;
 
@@ -71,11 +72,45 @@ class _AdminState extends State<_Admin> {
         _dati = j;
         _carico = false;
       });
+      await _caricaFeedback(base, chiave);
     } catch (_) {
       setState(() {
         _carico = false;
         _errore = 'Connessione non riuscita.';
       });
+    }
+  }
+
+  /// Gli ultimi feedback ricevuti da Aehtra in chat (conferme e correzioni
+  /// di chi le scrive, e scambi salvati per il suo addestramento): stesso
+  /// flusso /api/fb/eventi usato anche dal gioco per i suoi enigmi, ma qui
+  /// teniamo solo gli eventi di tipo "chat"/"conferma"/"correzione", cioè
+  /// quelli che riguardano Aehtra stessa.
+  Future<void> _caricaFeedback(String base, String chiave) async {
+    try {
+      final k = Uri.encodeComponent(chiave);
+      final picco = await _http
+          .get(Uri.parse('$base/api/fb/eventi?k=$k&da=999999999'))
+          .timeout(const Duration(seconds: 15));
+      final jPicco = jsonDecode(utf8.decode(picco.bodyBytes)) as Map<String, dynamic>;
+      final totale = (jPicco['totale'] as num?)?.toInt() ?? 0;
+      final da = totale > 500 ? totale - 500 : 0;
+      final r = await _http
+          .get(Uri.parse('$base/api/fb/eventi?k=$k&da=$da'))
+          .timeout(const Duration(seconds: 15));
+      final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+      final eventi = (j['eventi'] as List?) ?? const [];
+      final soloAehtra = eventi
+          .whereType<Map>()
+          .where((e) => const {'chat', 'conferma', 'correzione'}.contains(e['tipo']))
+          .toList()
+          .reversed
+          .take(20)
+          .toList();
+      if (!mounted) return;
+      setState(() => _feedback = soloAehtra);
+    } catch (_) {
+      // Niente di grave: il resto del pannello resta comunque utilizzabile.
     }
   }
 
@@ -94,6 +129,32 @@ class _AdminState extends State<_Admin> {
         padding: const EdgeInsets.only(top: 14, bottom: 6),
         child: Text(t, style: const TextStyle(color: kOro, fontWeight: FontWeight.w700, fontSize: 15)),
       );
+
+  Widget _feedbackRiga(Map e) {
+    final tipo = e['tipo'] as String? ?? '';
+    final domanda = (e['domanda'] as String?) ?? '';
+    final risposta = (e['risposta'] as String?) ?? '';
+    final giusta = e['risposta_giusta'] as String?;
+    final etichetta = const {
+          'chat': 'Scambio in chat',
+          'conferma': 'Confermato 👍',
+          'correzione': 'Corretto 👎',
+        }[tipo] ??
+        tipo;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: Text(etichetta, style: const TextStyle(color: kOro, fontSize: 12, fontWeight: FontWeight.w700))),
+          Text(_data(e['quando']), style: const TextStyle(color: Colors.white38, fontSize: 11)),
+        ]),
+        if (domanda.isNotEmpty) Text('D: $domanda', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+        if (risposta.isNotEmpty) Text('R: $risposta', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+        if (giusta != null && giusta.isNotEmpty)
+          Text('Corretta: $giusta', style: const TextStyle(color: Colors.greenAccent, fontSize: 12)),
+      ]),
+    );
+  }
 
   Widget _riga(String etichetta, String valore) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
@@ -164,6 +225,13 @@ class _AdminState extends State<_Admin> {
                       Text(_data(a['creato']), style: const TextStyle(color: Colors.white38, fontSize: 12)),
                     ]),
                   ),
+                _titolo('Feedback ricevuti da Aehtra'),
+                if (_feedback.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 6),
+                    child: Text('Nessun feedback ancora arrivato.', style: TextStyle(color: Colors.white60, fontSize: 13)),
+                  ),
+                for (final e in _feedback.whereType<Map>()) _feedbackRiga(e),
               ]),
             ),
           const SizedBox(height: 6),
