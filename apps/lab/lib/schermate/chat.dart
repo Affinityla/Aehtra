@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../servizi/avvio.dart';
 import '../tema.dart';
+import 'account.dart';
 import 'bolla.dart';
 import 'collegamento.dart';
 import 'pod.dart';
@@ -82,6 +83,13 @@ class _ChatPageState extends State<ChatPage> {
     final a = _aehtra;
     if (a == null) return;
     await apriPod(context, a);
+  }
+
+  Future<void> _apriAccount() async {
+    final a = _aehtra;
+    if (a == null) return;
+    final cambiato = await apriAccount(context, a);
+    if (mounted && cambiato == true) setState(() {});
   }
 
   /// Tieni premuta una risposta: dici ad Aehtra se era giusta o la correggi.
@@ -202,6 +210,14 @@ class _ChatPageState extends State<ChatPage> {
         ]),
         ),
         actions: [
+          IconButton(
+            icon: Icon(
+              (_aehtra?.modello.nomeUtente.isNotEmpty ?? false) ? Icons.person : Icons.person_outline,
+              color: kOro,
+            ),
+            tooltip: 'Chi sei',
+            onPressed: _apriAccount,
+          ),
           IconButton(
             icon: const Icon(Icons.power_settings_new, color: kOro),
             tooltip: 'Pod',

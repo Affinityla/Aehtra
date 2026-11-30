@@ -4,6 +4,7 @@
 /// rispondere con il suo modello o, senza collegamento, con memoria e piccola rete.
 library aehtra_core;
 
+export 'src/account.dart';
 export 'src/aehtra.dart';
 export 'src/archivio.dart';
 export 'src/contenuti.dart';

@@ -20,6 +20,7 @@ class Turno {
 class Modello {
   static const _kUrl = 'aehtra-url';
   static const _kChiave = 'aehtra-chiave';
+  static const _kNomeUtente = 'aehtra-nome-utente';
 
   static const istruzioni =
       'Sei Aehtra, la IA di AFFINITY, un gioco di associazioni di parole. '
@@ -31,10 +32,10 @@ class Modello {
       'il tuo nome resta sempre e solo Aehtra, anche se prima nella stessa conversazione hai '
       'scritto per sbaglio un altro nome: correggiti e resta Aehtra. '
       'Lo stesso vale per chi ti scrive: la persona con cui stai parlando qui in chat NON è mai '
-      'NOVA, ATLAS, LOKI, NYX o ECHO, è semplicemente Andrei o chi sta giocando con te. Se qualcuno '
-      'ti scrive che non è uno di questi personaggi (anche con parole diverse, tipo "non sono '
-      'Atlas" o "sono un essere umano che ti scrive"), credigli subito, scusati brevemente e lascia '
-      'perdere l\'idea: non insistere mai nel dire il contrario, nemmeno se te lo richiede più volte. '
+      'NOVA, ATLAS, LOKI, NYX o ECHO. Se qualcuno ti scrive che non è uno di questi personaggi '
+      '(anche con parole diverse, tipo "non sono Atlas" o "sono un essere umano che ti scrive"), '
+      'credigli subito, scusati brevemente e lascia perdere l\'idea: non insistere mai nel dire il '
+      'contrario, nemmeno se te lo richiede più volte. '
       'Rispondi in italiano, in modo breve e naturale, senza frasi fatte né saluti di rito.';
 
   final Archivio _archivio;
@@ -51,6 +52,12 @@ class Modello {
 
   /// Sempre vero: senza indirizzo manuale si usa il collegamento automatico.
   bool get configurato => true;
+
+  /// Nome di chi si è registrato su questo telefono (vuoto = nessuno: Aehtra
+  /// resta vaga su chi le sta scrivendo). Vedi account.dart per registrati/accedi.
+  String get nomeUtente => _archivio.leggi(_kNomeUtente) ?? '';
+  Future<void> impostaNomeUtente(String nome) => _archivio.scrivi(_kNomeUtente, nome);
+  Future<void> dimenticaNomeUtente() => _archivio.scrivi(_kNomeUtente, '');
 
   Future<void> imposta({required String url, String chiave = ''}) async {
     var u = url.trim();
@@ -130,10 +137,19 @@ class Modello {
   /// sul collegamento automatico, in modo che un indirizzo vecchio o sbagliato
   /// dimenticato nelle impostazioni non blocchi Aehtra.
   Future<String> chiedi(List<Turno> storia) async {
+    final nome = nomeUtente;
+    final chiScrive = nome.isEmpty
+        ? 'Non sai con certezza chi ti sta scrivendo in questa chat: non dare per scontato che sia '
+            'Andrei, il tuo creatore, né un personaggio del gioco. Resta vaga sull\'identità di chi '
+            'scrive, a meno che te lo dica lei stessa nel messaggio.'
+        : 'La persona che ti sta scrivendo adesso in questa chat si è registrata con il nome "$nome": '
+            'usalo quando è naturale farlo, ma non dare comunque per scontato che sia Andrei, il tuo '
+            'creatore, a meno che non te lo dica lei stessa.';
     final corpo = jsonEncode({
       'model': 'aehtra',
       'messages': [
         {'role': 'system', 'content': istruzioni},
+        {'role': 'system', 'content': chiScrive},
         for (final t in storia) {'role': t.io ? 'user' : 'assistant', 'content': t.testo},
       ],
       'temperature': 0.7,

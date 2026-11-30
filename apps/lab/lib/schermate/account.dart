@@ -1,0 +1,135 @@
+import 'package:aehtra_core/aehtra_core.dart';
+import 'package:flutter/material.dart';
+import '../tema.dart';
+
+/// Pannello "chi sei": facoltativo. Se ti registri, Aehtra impara il tuo nome
+/// e lo usa in chat; se non lo fai, resta vaga su chi le sta scrivendo (va
+/// bene lo stesso). Una password serve solo a evitare che un altro telefono
+/// rubi un nome già preso, non è un vero sistema di permessi.
+Future<bool?> apriAccount(BuildContext context, Aehtra aehtra) => showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: kCarta,
+      builder: (_) => _Account(aehtra),
+    );
+
+class _Account extends StatefulWidget {
+  final Aehtra aehtra;
+  const _Account(this.aehtra);
+  @override
+  State<_Account> createState() => _AccountState();
+}
+
+class _AccountState extends State<_Account> {
+  final _nome = TextEditingController();
+  final _password = TextEditingController();
+  String? _esito;
+  bool _occupata = false;
+
+  @override
+  void dispose() {
+    _nome.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _invia(String azione) async {
+    final nome = _nome.text.trim();
+    final password = _password.text;
+    if (nome.length < 2) {
+      setState(() => _esito = '❌ Scrivi un nome di almeno 2 lettere.');
+      return;
+    }
+    if (password.length < 4) {
+      setState(() => _esito = '❌ La password deve avere almeno 4 caratteri.');
+      return;
+    }
+    setState(() {
+      _occupata = true;
+      _esito = azione == 'registrati' ? 'Registrazione…' : 'Accesso…';
+    });
+    final r = await registratiOAccedi(
+      Server(base: widget.aehtra.modello.serverBase),
+      azione: azione,
+      nome: nome,
+      password: password,
+    );
+    if (!mounted) return;
+    if (r.ok) {
+      await widget.aehtra.modello.impostaNomeUtente(r.nome ?? nome);
+      setState(() => _esito = '✅ Fatto, ciao ${r.nome ?? nome}!');
+      if (mounted) {
+        await Future.delayed(const Duration(milliseconds: 700));
+        if (mounted) Navigator.pop(context, true);
+      }
+      return;
+    }
+    setState(() {
+      _esito = '❌ ${r.errore}';
+      _occupata = false;
+    });
+  }
+
+  Future<void> _esci() async {
+    await widget.aehtra.modello.dimenticaNomeUtente();
+    if (mounted) Navigator.pop(context, true);
+  }
+
+  InputDecoration _campo(String etichetta) => InputDecoration(
+        labelText: etichetta,
+        filled: true,
+        fillColor: kBarra,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final registrata = widget.aehtra.modello.nomeUtente.isNotEmpty;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(18, 18, 18, 18 + MediaQuery.of(context).viewInsets.bottom),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text('Chi sei', style: TextStyle(color: kOro, fontSize: 18, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        const Text(
+          'Se ti registri, Aehtra impara il tuo nome e lo usa quando parla con te. '
+          'Se non ti registri, resta vaga su chi le sta scrivendo: va benissimo lo stesso.',
+          style: TextStyle(color: Colors.white60, fontSize: 13),
+        ),
+        const SizedBox(height: 14),
+        if (registrata) ...[
+          Text('Registrata/o come ${widget.aehtra.modello.nomeUtente}.',
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 14),
+          TextButton(onPressed: _esci, child: const Text('Esci (torna anonima)')),
+        ] else ...[
+          TextField(controller: _nome, autocorrect: false, decoration: _campo('Il tuo nome')),
+          const SizedBox(height: 10),
+          TextField(controller: _password, obscureText: true, autocorrect: false, decoration: _campo('Password (la scegli tu)')),
+          const SizedBox(height: 14),
+          Row(children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: _occupata ? null : () => _invia('accedi'),
+                child: const Text('Accedi'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: kOro, foregroundColor: const Color(0xFF10091F)),
+                onPressed: _occupata ? null : () => _invia('registrati'),
+                child: const Text('Registrati'),
+              ),
+            ),
+          ]),
+        ],
+        if (_esito != null) ...[
+          const SizedBox(height: 12),
+          Text(_esito!, style: const TextStyle(fontSize: 13, color: Colors.white)),
+        ],
+        const SizedBox(height: 6),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Chiudi')),
+      ]),
+    );
+  }
+}
