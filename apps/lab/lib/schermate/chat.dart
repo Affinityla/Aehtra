@@ -225,19 +225,22 @@ class _ChatPageState extends State<ChatPage> {
             tooltip: 'Chi sei',
             onPressed: _apriAccount,
           ),
-          IconButton(
-            icon: const Icon(Icons.power_settings_new, color: kOro),
-            tooltip: 'Pod',
-            onPressed: _apriPod,
-          ),
-          // Compare solo a chi ha la chiave admin in archivio: arriva da sola
-          // accedendo con Google con l'account di Andrei (vedi account.dart).
-          if ((_aehtra?.archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty)
+          // Pod e Admin compaiono solo a chi ha la chiave admin in archivio:
+          // arriva da sola accedendo con Google con l'account di Andrei
+          // (vedi account.dart). A chiunque altro questi due pulsanti non
+          // devono nemmeno comparire, non solo essere inutilizzabili.
+          if ((_aehtra?.archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty) ...[
+            IconButton(
+              icon: const Icon(Icons.power_settings_new, color: kOro),
+              tooltip: 'Pod',
+              onPressed: _apriPod,
+            ),
             IconButton(
               icon: const Icon(Icons.admin_panel_settings, color: kOro),
               tooltip: 'Admin',
               onPressed: _apriAdmin,
             ),
+          ],
         ],
       ),
       body: Container(
