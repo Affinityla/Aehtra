@@ -85,7 +85,8 @@ void main() {
     final msgs = s.ultima!['messages'] as List;
     expect(msgs.first['role'], 'system');
     expect(msgs.first['content'], contains('Aehtra'));
-    expect(msgs.length, 4); // istruzioni + domanda + risposta + domanda
+    expect(msgs[1]['role'], 'system');
+    expect(msgs.length, 5); // istruzioni + chi scrive + domanda + risposta + domanda
     expect(s.ultima!['model'], 'aehtra');
     expect(s.percorso, '/v1/chat/completions');
     expect(s.auth, 'Bearer segreta');
