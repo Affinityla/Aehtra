@@ -26,10 +26,19 @@ class CodaFeedback {
   }
 
   /// Aggiunge un evento alla coda (es. {'tipo': 'correzione', 'domanda': …}).
+  /// Se chi scrive si è registrato (vedi schermate/account.dart), l'evento
+  /// porta anche il suo nome: serve alla "scheda del singolo utente" nel
+  /// pannello admin. Resta anonimo come prima se non si è registrati.
   Future<void> aggiungi(Map<String, dynamic> evento) async {
     try {
       await file.parent.create(recursive: true);
-      final e = {...evento, 'dispositivo': dispositivo, 'quando': DateTime.now().toIso8601String()};
+      final utente = _archivio.leggi('aehtra-nome-utente') ?? '';
+      final e = {
+        ...evento,
+        'dispositivo': dispositivo,
+        'quando': DateTime.now().toIso8601String(),
+        if (utente.isNotEmpty) 'utente': utente,
+      };
       await file.writeAsString('${jsonEncode(e)}\n', mode: FileMode.append, flush: true);
     } catch (_) {}
   }

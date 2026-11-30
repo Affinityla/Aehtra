@@ -14,7 +14,7 @@ import '../tema.dart';
 Future<void> apriAdmin(BuildContext context, Aehtra aehtra) => showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: kCarta,
+      backgroundColor: Colors.transparent,
       builder: (_) => _Admin(aehtra),
     );
 
@@ -26,17 +26,20 @@ class _Admin extends StatefulWidget {
 }
 
 class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
+  static const _kTema = 'admin-tema-chiaro';
   final _http = http.Client();
   late final TabController _tab;
   Map<String, dynamic>? _dati;
   List<dynamic> _feedback = const [];
   String? _errore;
   bool _carico = true;
+  bool _chiaro = false;
 
   @override
   void initState() {
     super.initState();
     _tab = TabController(length: 4, vsync: this);
+    _chiaro = widget.aehtra.archivio.leggi(_kTema) == '1';
     _carica();
   }
 
@@ -45,6 +48,20 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     _http.close();
     _tab.dispose();
     super.dispose();
+  }
+
+  // Colori del contenuto del pannello (non dei dialoghi, che restano sempre
+  // scuri): così chi preferisce leggere su sfondo chiaro può passare qui,
+  // senza cambiare il tema di tutto il resto dell'app.
+  Color get _cSfondo => _chiaro ? const Color(0xFFF5F0E6) : kCarta;
+  Color get _cTesto => _chiaro ? const Color(0xFF2B2420) : Colors.white;
+  Color get _cTesto70 => _chiaro ? const Color(0xFF4A4038) : Colors.white70;
+  Color get _cTesto60 => _chiaro ? const Color(0xFF5B5248) : Colors.white60;
+  Color get _cTesto38 => _chiaro ? const Color(0xFF9A9083) : Colors.white38;
+
+  Future<void> _cambiaTema() async {
+    setState(() => _chiaro = !_chiaro);
+    await widget.aehtra.archivio.scrivi(_kTema, _chiaro ? '1' : '0');
   }
 
   Future<void> _carica() async {
@@ -145,6 +162,24 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     }
   }
 
+  /// Chiamata GET generica verso una rotta admin (protetta dalla chiave),
+  /// con parametri facoltativi. Usata per la scheda del singolo utente.
+  Future<Map<String, dynamic>> _getAdmin(String percorso, [Map<String, String>? parametri]) async {
+    final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
+    if (chiave.isEmpty) return const {};
+    try {
+      final base = widget.aehtra.modello.serverBase;
+      final u = Uri.parse('$base$percorso').replace(queryParameters: {
+        'k': chiave,
+        ...?parametri,
+      });
+      final r = await _http.get(u).timeout(const Duration(seconds: 15));
+      return jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+    } catch (_) {
+      return const {};
+    }
+  }
+
   /// Aggiunge/modifica/rimuove una voce del registro chiavi API (RunPod,
   /// Cloudflare, Anthropic, Gemini...). È solo un promemoria di quando sono
   /// state create o ruotate: non genera davvero nuove chiavi, va fatto a
@@ -172,6 +207,12 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   /// secco, e il pod non viene svegliato automaticamente.
   Future<void> _salvaManutenzione(String messaggio) async {
     if (await _postAdmin('/api/aehtra/manutenzione', {'messaggio': messaggio})) await _carica();
+  }
+
+  /// Salva la tariffa oraria del pod (per il costo stimato): solo un numero
+  /// usato nei calcoli qui nel pannello, non viene mai mandato a RunPod.
+  Future<void> _salvaTariffa(double valore) async {
+    if (await _postAdmin('/api/aehtra/tariffa', {'tariffaOraria': valore})) await _carica();
   }
 
   Future<void> _dialogoManutenzione(String attuale) async {
@@ -270,6 +311,117 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     if (corpo != null) await _azioneChiave(corpo);
   }
 
+  Future<void> _dialogoTariffa(double attuale) async {
+    final testo = TextEditingController(text: attuale > 0 ? attuale.toString() : '');
+    final risultato = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kCarta,
+        title: const Text('Tariffa oraria del pod', style: TextStyle(color: kOro)),
+        content: TextField(
+          controller: testo,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          style: const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(
+            labelText: '\$ o € all\'ora',
+            hintText: 'Es. 0.34 (vedi la console RunPod)',
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annulla')),
+          TextButton(onPressed: () => Navigator.pop(ctx, testo.text.trim()), child: const Text('Salva')),
+        ],
+      ),
+    );
+    testo.dispose();
+    if (risultato == null) return;
+    final v = double.tryParse(risultato.replaceAll(',', '.'));
+    if (v != null && v >= 0) await _salvaTariffa(v);
+  }
+
+  /// "Revoca remota della chiave admin": blocca il pannello admin e
+  /// l'accensione/spegnimento del pod (su questo e ogni altro telefono)
+  /// finché non si accede di nuovo con Google — utile se il telefono con la
+  /// chiave si perde o viene rubato. Non cambia la chiave vera e propria
+  /// (resta la stessa usata anche da altre parti del sito), quindi non
+  /// blocca tutto: solo le azioni esclusive di questo pannello.
+  Future<void> _revocaChiave() async {
+    final conferma = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kCarta,
+        title: const Text('Revocare la chiave admin?', style: TextStyle(color: kOro)),
+        content: const Text(
+          'Il pannello admin (su questo e ogni altro telefono) e l\'accensione/spegnimento manuale del pod '
+          'smetteranno di funzionare finché non accedi di nuovo con Google. Utile se hai perso il telefono '
+          'o te l\'hanno rubato.',
+          style: TextStyle(color: Colors.white70, fontSize: 13),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Revoca', style: TextStyle(color: Colors.redAccent))),
+        ],
+      ),
+    );
+    if (conferma != true) return;
+    final ok = await _postAdmin('/api/aehtra/revoca-chiave');
+    if (!mounted) return;
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Chiave revocata: accedi di nuovo con Google per riattivarla.')),
+      );
+      Navigator.pop(context);
+    }
+  }
+
+  /// Scheda del singolo utente: quante volte ha scritto ad Aehtra e quante
+  /// conferme/correzioni ha mandato. Funziona solo per chi ha scritto dopo
+  /// che l'app ha iniziato a marcare gli eventi col nome di chi è loggato:
+  /// i feedback più vecchi restano anonimi anche se l'account esiste.
+  Future<void> _apriSchedaUtente(Map a) async {
+    final nome = (a['nome'] as String?) ?? '';
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kCarta,
+        title: Text(nome.isEmpty ? 'Utente' : nome, style: const TextStyle(color: kOro)),
+        content: SizedBox(
+          width: 280,
+          child: FutureBuilder<Map<String, dynamic>>(
+            future: _getAdmin('/api/aehtra/utente-dettaglio', {'nome': nome}),
+            builder: (ctx, snap) {
+              if (!snap.hasData) {
+                return const SizedBox(height: 70, child: Center(child: CircularProgressIndicator()));
+              }
+              final v = snap.data!;
+              final scambi = (v['scambi'] as num?)?.toInt() ?? 0;
+              final conferme = (v['conferme'] as num?)?.toInt() ?? 0;
+              final correzioni = (v['correzioni'] as num?)?.toInt() ?? 0;
+              return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                _riga('Iscritto il', _data(a['creato'])),
+                _riga('Scambi in chat', '$scambi'),
+                _riga('Conferme', '$conferme'),
+                _riga('Correzioni', '$correzioni'),
+                _riga('Ultimo scambio', v['ultimo'] != null ? _data(v['ultimo']) : '—'),
+                if (scambi == 0 && conferme == 0 && correzioni == 0)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 10),
+                    child: Text(
+                      'Nessun feedback tracciato per questo nome: funziona solo da quando l\'app marca gli '
+                      'eventi con chi ha fatto l\'accesso.',
+                      style: TextStyle(color: Colors.white38, fontSize: 11),
+                    ),
+                  ),
+              ]);
+            },
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Chiudi'))],
+      ),
+    );
+  }
+
   /// Copia un riepilogo testuale del pannello negli appunti, per incollarlo
   /// rapidamente in chat quando serve aiuto su un problema.
   Future<void> _copiaTutto() async {
@@ -279,6 +431,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     final pod = d['pod'] as Map<String, dynamic>?;
     final macchina = d['macchina'] as Map<String, dynamic>?;
     final sicurezza = d['sicurezza'] as Map<String, dynamic>?;
+    final costi = d['costi'] as Map<String, dynamic>?;
     final account = (d['account'] as List?) ?? const [];
     final testo = StringBuffer()
       ..writeln('Pannello admin Aehtra — ${_data(DateTime.now().millisecondsSinceEpoch)}')
@@ -286,6 +439,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       ..writeln(
           'Addestramento: ${addestramento?['riaddestramenti'] ?? 0} riaddestramenti (ultimo ${_data(addestramento?['riaddestramentoData'])}), ${addestramento?['correzioniNonIncorporate'] ?? 0} correzioni non ancora incorporate')
       ..writeln('Sicurezza: ${sicurezza?['nomeRedattoTotale'] ?? 0} redazioni del nome del creatore')
+      ..writeln('Costi: \$${((costi?['costoMeseCorrente'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)} questo mese, proiezione \$${((costi?['proiezioneFineMese'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)}')
       ..writeln('Account registrati: ${account.length}');
     await Clipboard.setData(ClipboardData(text: testo.toString()));
     if (!mounted) return;
@@ -297,7 +451,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     final ora = DateTime.now().millisecondsSinceEpoch;
     final scaduta = scadenzaMs != null && scadenzaMs.toInt() < ora;
     final inScadenza = scadenzaMs != null && !scaduta && scadenzaMs.toInt() - ora < 14 * 24 * 60 * 60 * 1000;
-    final colore = scaduta ? Colors.redAccent : (inScadenza ? Colors.orangeAccent : Colors.white70);
+    final colore = scaduta ? Colors.redAccent : (inScadenza ? Colors.orangeAccent : _cTesto70);
     final note = (c['note'] as String?) ?? '';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -306,11 +460,11 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
           Expanded(
             child: Text(
               (c['nome'] as String?) ?? '—',
-              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
+              style: TextStyle(color: _cTesto, fontSize: 13, fontWeight: FontWeight.w700),
             ),
           ),
           PopupMenuButton<String>(
-            icon: const Icon(Icons.more_vert, size: 18, color: Colors.white38),
+            icon: Icon(Icons.more_vert, size: 18, color: _cTesto38),
             color: kCarta,
             onSelected: (v) {
               if (v == 'ruotata') _azioneChiave({'azione': 'ruotata', 'id': c['id']});
@@ -328,7 +482,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
           'Creata: ${_data(c['creata'])}${scadenzaMs != null ? ' · Scade: ${_data(scadenzaMs)}' : ''}',
           style: TextStyle(color: colore, fontSize: 12),
         ),
-        if (note.isNotEmpty) Text(note, style: const TextStyle(color: Colors.white38, fontSize: 12)),
+        if (note.isNotEmpty) Text(note, style: TextStyle(color: _cTesto38, fontSize: 12)),
       ]),
     );
   }
@@ -338,15 +492,15 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(children: [
-        Icon(accensione ? Icons.power_settings_new : Icons.power_off, size: 14, color: accensione ? Colors.greenAccent : Colors.white38),
+        Icon(accensione ? Icons.power_settings_new : Icons.power_off, size: 14, color: accensione ? Colors.greenAccent : _cTesto38),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
             '${accensione ? "Accensione" : "Spegnimento"} · ${(s['motivo'] as String?) ?? ""}',
-            style: const TextStyle(color: Colors.white70, fontSize: 12),
+            style: TextStyle(color: _cTesto70, fontSize: 12),
           ),
         ),
-        Text(_data(s['quando']), style: const TextStyle(color: Colors.white38, fontSize: 11)),
+        Text(_data(s['quando']), style: TextStyle(color: _cTesto38, fontSize: 11)),
       ]),
     );
   }
@@ -354,18 +508,18 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   Widget _domandaRiga(Map q) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 3),
         child: Row(children: [
-          Expanded(child: Text((q['domanda'] as String?) ?? '', style: const TextStyle(color: Colors.white70, fontSize: 12))),
-          Text('×${q['volte'] ?? 0}', style: const TextStyle(color: Colors.white38, fontSize: 11, fontWeight: FontWeight.w700)),
+          Expanded(child: Text((q['domanda'] as String?) ?? '', style: TextStyle(color: _cTesto70, fontSize: 12))),
+          Text('×${q['volte'] ?? 0}', style: TextStyle(color: _cTesto38, fontSize: 11, fontWeight: FontWeight.w700)),
         ]),
       );
 
   Widget _accessoRiga(Map a) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
         child: Row(children: [
-          const Icon(Icons.login, size: 13, color: Colors.white38),
+          Icon(Icons.login, size: 13, color: _cTesto38),
           const SizedBox(width: 6),
-          Expanded(child: Text((a['dispositivo'] as String?) ?? '?', style: const TextStyle(color: Colors.white70, fontSize: 12))),
-          Text(_data(a['quando']), style: const TextStyle(color: Colors.white38, fontSize: 11)),
+          Expanded(child: Text((a['dispositivo'] as String?) ?? '?', style: TextStyle(color: _cTesto70, fontSize: 12))),
+          Text(_data(a['quando']), style: TextStyle(color: _cTesto38, fontSize: 11)),
         ]),
       );
 
@@ -392,12 +546,65 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       for (final e in _registrazioniPerGiorno(account))
         Expanded(
           child: Column(children: [
-            Text('${e.value}', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
-            Text(giorni[e.key.weekday - 1], style: const TextStyle(color: Colors.white38, fontSize: 10)),
+            Text('${e.value}', style: TextStyle(color: _cTesto, fontSize: 13, fontWeight: FontWeight.w700)),
+            Text(giorni[e.key.weekday - 1], style: TextStyle(color: _cTesto38, fontSize: 10)),
           ]),
         ),
     ]);
   }
+
+  /// Grafico a barre di scambi/correzioni/enigmi negli ultimi 14 giorni
+  /// (idea "andamento nel tempo"): tre barrette sottili per ogni giorno,
+  /// scalate sul valore più alto della finestra.
+  Widget _andamentoGrafico(List andamento) {
+    if (andamento.isEmpty) return const SizedBox.shrink();
+    const colScambi = Colors.lightBlueAccent, colCorrezioni = Colors.orangeAccent, colEnigmi = Colors.purpleAccent;
+    var massimo = 1;
+    for (final g in andamento.whereType<Map>()) {
+      for (final campo in const ['scambi', 'correzioni', 'enigmi']) {
+        final v = (g[campo] as num?)?.toInt() ?? 0;
+        if (v > massimo) massimo = v;
+      }
+    }
+    return Column(children: [
+      SizedBox(
+        height: 54,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          for (final g in andamento.whereType<Map>())
+            Expanded(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.end, mainAxisAlignment: MainAxisAlignment.center, children: [
+                _barraAndamento((g['scambi'] as num?)?.toInt() ?? 0, massimo, colScambi),
+                const SizedBox(width: 1),
+                _barraAndamento((g['correzioni'] as num?)?.toInt() ?? 0, massimo, colCorrezioni),
+                const SizedBox(width: 1),
+                _barraAndamento((g['enigmi'] as num?)?.toInt() ?? 0, massimo, colEnigmi),
+              ]),
+            ),
+        ]),
+      ),
+      const SizedBox(height: 6),
+      Wrap(spacing: 14, children: [
+        _legendaAndamento('Scambi', colScambi),
+        _legendaAndamento('Correzioni', colCorrezioni),
+        _legendaAndamento('Enigmi', colEnigmi),
+      ]),
+    ]);
+  }
+
+  Widget _barraAndamento(int valore, int massimo, Color colore) => Container(
+        width: 4,
+        height: massimo > 0 ? 46 * (valore / massimo).clamp(0.04, 1.0) : 2,
+        decoration: BoxDecoration(
+          color: valore > 0 ? colore : colore.withOpacity(0.15),
+          borderRadius: BorderRadius.circular(2),
+        ),
+      );
+
+  Widget _legendaAndamento(String etichetta, Color colore) => Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(width: 8, height: 8, decoration: BoxDecoration(color: colore, shape: BoxShape.circle)),
+        const SizedBox(width: 4),
+        Text(etichetta, style: TextStyle(color: _cTesto60, fontSize: 11)),
+      ]);
 
   String _data(Object? v) {
     if (v == null) return '—';
@@ -423,7 +630,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   Color _coloreStato(String? stato) {
     if (stato == 'RUNNING') return Colors.greenAccent;
     if (const {'RESTARTING', 'PENDING', 'CREATED'}.contains(stato)) return Colors.orangeAccent;
-    if (const {'EXITED', 'TERMINATED', 'STOPPED'}.contains(stato)) return Colors.white38;
+    if (const {'EXITED', 'TERMINATED', 'STOPPED'}.contains(stato)) return _cTesto38;
     return Colors.redAccent;
   }
 
@@ -449,10 +656,10 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(child: Text(etichetta, style: const TextStyle(color: kOro, fontSize: 12, fontWeight: FontWeight.w700))),
-          Text(_data(e['quando']), style: const TextStyle(color: Colors.white38, fontSize: 11)),
+          Text(_data(e['quando']), style: TextStyle(color: _cTesto38, fontSize: 11)),
         ]),
-        if (domanda.isNotEmpty) Text('D: $domanda', style: const TextStyle(color: Colors.white70, fontSize: 12)),
-        if (risposta.isNotEmpty) Text('R: $risposta', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+        if (domanda.isNotEmpty) Text('D: $domanda', style: TextStyle(color: _cTesto70, fontSize: 12)),
+        if (risposta.isNotEmpty) Text('R: $risposta', style: TextStyle(color: _cTesto70, fontSize: 12)),
         if (giusta != null && giusta.isNotEmpty)
           Text('Corretta: $giusta', style: const TextStyle(color: Colors.greenAccent, fontSize: 12)),
       ]),
@@ -462,8 +669,8 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   Widget _riga(String etichetta, String valore) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
         child: Row(children: [
-          Expanded(child: Text(etichetta, style: const TextStyle(color: Colors.white60, fontSize: 13))),
-          Text(valore, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+          Expanded(child: Text(etichetta, style: TextStyle(color: _cTesto60, fontSize: 13))),
+          Text(valore, style: TextStyle(color: _cTesto, fontSize: 13, fontWeight: FontWeight.w600)),
         ]),
       );
 
@@ -472,6 +679,8 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     final macchina = d['macchina'] as Map<String, dynamic>?;
     final storico = (d['storico'] as List?) ?? const [];
     final manutenzione = (d['manutenzione'] as String?) ?? '';
+    final costi = d['costi'] as Map<String, dynamic>?;
+    final tariffaOraria = (costi?['tariffaOraria'] as num?)?.toDouble() ?? 0;
     // Se la voce più recente dello storico è un'accensione (e il pod risulta
     // ancora acceso ora), è acceso ininterrottamente da quel momento: se sono
     // già parecchie ore, vale la pena avvisare per non lasciarlo acceso a
@@ -494,6 +703,30 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
             style: const TextStyle(color: Colors.orangeAccent, fontSize: 12),
           ),
         ),
+      _titolo(
+        'Costi',
+        extra: IconButton(
+          onPressed: () => _dialogoTariffa(tariffaOraria),
+          icon: Icon(Icons.edit, size: 18, color: _cTesto38),
+          tooltip: 'Imposta tariffa oraria',
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(),
+        ),
+      ),
+      if (tariffaOraria <= 0)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(
+            'Tariffa oraria non impostata: tocca la matita per inserirla (dalla console RunPod) e vedere i costi stimati.',
+            style: TextStyle(color: _cTesto60, fontSize: 12),
+          ),
+        ),
+      _riga('Tariffa oraria', tariffaOraria > 0 ? '\$${tariffaOraria.toStringAsFixed(2)}/h' : '—'),
+      _riga('Ore accese (totale)', '${((costi?['oreAccesoTotali'] as num?)?.toDouble() ?? 0).toStringAsFixed(1)} h'),
+      _riga('Costo stimato totale', '\$${((costi?['costoStimatoTotale'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)}'),
+      _riga('Spesa mese corrente', '\$${((costi?['costoMeseCorrente'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)}'),
+      _riga('Spesa mese scorso', '\$${((costi?['costoMeseScorso'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)}'),
+      _riga('Proiezione fine mese', '\$${((costi?['proiezioneFineMese'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)}'),
       _titolo('Manutenzione'),
       Align(
         alignment: Alignment.centerLeft,
@@ -517,6 +750,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   Widget _tabAddestramento(Map<String, dynamic> d) {
     final addestramento = d['addestramento'] as Map<String, dynamic>?;
     final domande = (addestramento?['domandeFrequenti'] as List?) ?? const [];
+    final andamento = (addestramento?['andamento'] as List?) ?? const [];
     return ListView(children: [
       _titolo('Azioni dirette'),
       Align(
@@ -534,6 +768,10 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       _riga('Riaddestramenti (LoRA)', '${addestramento?['riaddestramenti'] ?? 0}'),
       _riga('Ultimo riaddestramento', _data(addestramento?['riaddestramentoData'])),
       _riga('Correzioni non ancora incorporate', '${addestramento?['correzioniNonIncorporate'] ?? 0}'),
+      if (andamento.isNotEmpty) ...[
+        _titolo('Andamento (14 giorni)'),
+        _andamentoGrafico(andamento),
+      ],
       if (domande.isNotEmpty) ...[
         _titolo('Domande più frequenti'),
         for (final q in domande.whereType<Map>()) _domandaRiga(q),
@@ -553,22 +791,40 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         'Chiavi API',
         extra: IconButton(
           onPressed: () => _dialogoChiave(),
-          icon: const Icon(Icons.add_circle_outline, color: Colors.white60, size: 20),
+          icon: Icon(Icons.add_circle_outline, color: _cTesto60, size: 20),
           tooltip: 'Aggiungi chiave',
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(),
         ),
       ),
       if (chiavi.isEmpty)
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 6),
-          child: Text('Nessuna chiave registrata ancora.', style: TextStyle(color: Colors.white60, fontSize: 13)),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Text('Nessuna chiave registrata ancora.', style: TextStyle(color: _cTesto60, fontSize: 13)),
         ),
       for (final c in chiavi.whereType<Map>()) _chiaveRiga(c),
       if (accessi.isNotEmpty) ...[
         _titolo('Ultimi accessi al pannello'),
         for (final a in accessi.take(10).whereType<Map>()) _accessoRiga(a),
       ],
+      _titolo('Zona pericolosa'),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(
+          onPressed: _revocaChiave,
+          icon: const Icon(Icons.lock_reset, size: 16, color: Colors.redAccent),
+          label: const Text('Revoca chiave admin', style: TextStyle(color: Colors.redAccent, fontSize: 12)),
+          style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.redAccent)),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(
+          'Se perdi il telefono o te lo rubano: blocca subito il pannello e l\'accensione del pod da qui, poi accedi '
+          'di nuovo con Google su un telefono sicuro per riattivarlo.',
+          style: TextStyle(color: _cTesto38, fontSize: 11),
+        ),
+      ),
     ]);
   }
 
@@ -579,30 +835,34 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       _registrazioniGrafico(account),
       _titolo('Account registrati (${account.length})'),
       if (account.isEmpty)
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 6),
-          child: Text('Nessuno si è ancora registrato.', style: TextStyle(color: Colors.white60, fontSize: 13)),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Text('Nessuno si è ancora registrato.', style: TextStyle(color: _cTesto60, fontSize: 13)),
         ),
       for (final a in account.whereType<Map>())
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(children: [
-            Icon(a['tipo'] == 'google' ? Icons.account_circle : Icons.badge, size: 16, color: Colors.white38),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                '${a['nome']}${a['email'] != null && (a['email'] as String).isNotEmpty ? ' · ${a['email']}' : ''}',
-                style: const TextStyle(color: Colors.white, fontSize: 13),
+        InkWell(
+          onTap: () => _apriSchedaUtente(a),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(children: [
+              Icon(a['tipo'] == 'google' ? Icons.account_circle : Icons.badge, size: 16, color: _cTesto38),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${a['nome']}${a['email'] != null && (a['email'] as String).isNotEmpty ? ' · ${a['email']}' : ''}',
+                  style: TextStyle(color: _cTesto, fontSize: 13),
+                ),
               ),
-            ),
-            Text(_data(a['creato']), style: const TextStyle(color: Colors.white38, fontSize: 12)),
-          ]),
+              Text(_data(a['creato']), style: TextStyle(color: _cTesto38, fontSize: 12)),
+              Icon(Icons.chevron_right, size: 16, color: _cTesto38),
+            ]),
+          ),
         ),
       _titolo('Feedback ricevuti da Aehtra'),
       if (_feedback.isEmpty)
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 6),
-          child: Text('Nessun feedback ancora arrivato.', style: TextStyle(color: Colors.white60, fontSize: 13)),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Text('Nessun feedback ancora arrivato.', style: TextStyle(color: _cTesto60, fontSize: 13)),
         ),
       for (final e in _feedback.whereType<Map>()) _feedbackRiga(e),
     ]);
@@ -611,55 +871,63 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final d = _dati;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(18, 18, 18, 18 + MediaQuery.of(context).viewInsets.bottom),
-      child: SizedBox(
-        height: MediaQuery.of(context).size.height * 0.85,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            const Expanded(
-              child: Text('Pannello admin', style: TextStyle(color: kOro, fontSize: 18, fontWeight: FontWeight.w700)),
-            ),
-            IconButton(
-              onPressed: d == null ? null : _copiaTutto,
-              icon: const Icon(Icons.copy_all, color: Colors.white60),
-              tooltip: 'Copia tutto',
-            ),
-            IconButton(onPressed: _carico ? null : _carica, icon: const Icon(Icons.refresh, color: Colors.white60)),
+    return Container(
+      color: _cSfondo,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(18, 18, 18, 18 + MediaQuery.of(context).viewInsets.bottom),
+        child: SizedBox(
+          height: MediaQuery.of(context).size.height * 0.85,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              const Expanded(
+                child: Text('Pannello admin', style: TextStyle(color: kOro, fontSize: 18, fontWeight: FontWeight.w700)),
+              ),
+              IconButton(
+                onPressed: _cambiaTema,
+                icon: Icon(_chiaro ? Icons.dark_mode_outlined : Icons.light_mode_outlined, color: _cTesto60),
+                tooltip: _chiaro ? 'Tema scuro' : 'Tema chiaro',
+              ),
+              IconButton(
+                onPressed: d == null ? null : _copiaTutto,
+                icon: Icon(Icons.copy_all, color: _cTesto60),
+                tooltip: 'Copia tutto',
+              ),
+              IconButton(onPressed: _carico ? null : _carica, icon: Icon(Icons.refresh, color: _cTesto60)),
+            ]),
+            const SizedBox(height: 4),
+            if (_carico) const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
+            if (_errore != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text('❌ $_errore', style: TextStyle(color: _cTesto70, fontSize: 13)),
+              ),
+            if (d != null) ...[
+              TabBar(
+                controller: _tab,
+                isScrollable: true,
+                labelColor: kOro,
+                unselectedLabelColor: _cTesto60,
+                indicatorColor: kOro,
+                tabs: const [
+                  Tab(text: 'Pod'),
+                  Tab(text: 'Addestramento'),
+                  Tab(text: 'Sicurezza'),
+                  Tab(text: 'Utenti'),
+                ],
+              ),
+              Expanded(
+                child: TabBarView(controller: _tab, children: [
+                  _tabPod(d),
+                  _tabAddestramento(d),
+                  _tabSicurezza(d),
+                  _tabUtenti(d),
+                ]),
+              ),
+            ],
+            const SizedBox(height: 6),
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Chiudi')),
           ]),
-          const SizedBox(height: 4),
-          if (_carico) const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
-          if (_errore != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Text('❌ $_errore', style: const TextStyle(color: Colors.white70, fontSize: 13)),
-            ),
-          if (d != null) ...[
-            TabBar(
-              controller: _tab,
-              isScrollable: true,
-              labelColor: kOro,
-              unselectedLabelColor: Colors.white60,
-              indicatorColor: kOro,
-              tabs: const [
-                Tab(text: 'Pod'),
-                Tab(text: 'Addestramento'),
-                Tab(text: 'Sicurezza'),
-                Tab(text: 'Utenti'),
-              ],
-            ),
-            Expanded(
-              child: TabBarView(controller: _tab, children: [
-                _tabPod(d),
-                _tabAddestramento(d),
-                _tabSicurezza(d),
-                _tabUtenti(d),
-              ]),
-            ),
-          ],
-          const SizedBox(height: 6),
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Chiudi')),
-        ]),
+        ),
       ),
     );
   }
