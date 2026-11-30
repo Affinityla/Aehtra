@@ -12,6 +12,7 @@ dependencies:
   firebase_core: ^3.8.0
   firebase_messaging: ^15.1.3
   google_sign_in: ^6.2.1
+  url_launcher: ^6.3.0
   aehtra_core:
     path: ../../packages/aehtra_core
 dev_dependencies:

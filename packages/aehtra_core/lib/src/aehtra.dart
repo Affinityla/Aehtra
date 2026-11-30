@@ -105,10 +105,17 @@ class Aehtra {
     String? motivo;
     if (modello.configurato) {
       try {
+        final cronometro = Stopwatch()..start();
         final a = await modello.chiedi(storia);
+        cronometro.stop();
         _ricordaTurno(Turno(false, a));
         await memoria.impara(q, a);
-        await feedback.aggiungi({'tipo': 'chat', 'domanda': q, 'risposta': a});
+        await feedback.aggiungi({
+          'tipo': 'chat',
+          'domanda': q,
+          'risposta': a,
+          'latenzaMs': cronometro.elapsedMilliseconds,
+        });
         return Risposta(a, Fonte.modello);
       } catch (e) {
         motivo = e is String ? e : 'Non riesco a raggiungere il server.';

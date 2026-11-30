@@ -4,6 +4,7 @@ import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
 import '../tema.dart';
 
 /// Pannello admin dell'app Aehtra Lab: visibile solo a chi ha la chiave admin
@@ -422,6 +423,54 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     );
   }
 
+  /// Etichetta un feedback con un tag libero (idea "tag/categoria sui
+  /// feedback"), per capire col tempo dove Aehtra sbaglia di più.
+  Future<void> _dialogoTagFeedback(Map e) async {
+    final id = e['id'];
+    if (id == null) return;
+    final testo = TextEditingController(text: (e['tag'] as String?) ?? '');
+    final risultato = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kCarta,
+        title: const Text('Tag del feedback', style: TextStyle(color: kOro)),
+        content: TextField(
+          controller: testo,
+          autofocus: true,
+          style: const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(labelText: 'Tag (es: "saluti", "orari", "umore")', hintText: 'Vuoto = nessun tag'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annulla')),
+          TextButton(onPressed: () => Navigator.pop(ctx, testo.text.trim()), child: const Text('Salva')),
+        ],
+      ),
+    );
+    testo.dispose();
+    if (risultato == null) return;
+    if (await _postAdmin('/api/aehtra/feedback-tag', {'id': id, 'tag': risultato})) {
+      final base = widget.aehtra.modello.serverBase;
+      final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
+      await _caricaFeedback(base, chiave);
+    }
+  }
+
+  /// Apre nel browser esterno il link di export di tutti i feedback come
+  /// JSONL (idea "export dei dati di training"): deve passare dal browser,
+  /// non da una chiamata dentro l'app, per attivare il download del telefono.
+  Future<void> _esportaTraining() async {
+    final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
+    if (chiave.isEmpty) return;
+    final base = widget.aehtra.modello.serverBase;
+    final u = Uri.parse('$base/api/aehtra/export-training?k=${Uri.encodeComponent(chiave)}');
+    final ok = await launchUrl(u, mode: LaunchMode.externalApplication);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Non riesco ad aprire il browser per il download.')),
+      );
+    }
+  }
+
   /// Copia un riepilogo testuale del pannello negli appunti, per incollarlo
   /// rapidamente in chat quando serve aiuto su un problema.
   Future<void> _copiaTutto() async {
@@ -645,6 +694,8 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     final domanda = (e['domanda'] as String?) ?? '';
     final risposta = (e['risposta'] as String?) ?? '';
     final giusta = e['risposta_giusta'] as String?;
+    final tag = (e['tag'] as String?) ?? '';
+    final latenzaMs = (e['latenzaMs'] as num?)?.toInt();
     final etichetta = const {
           'chat': 'Scambio in chat',
           'conferma': 'Confermato 👍',
@@ -656,12 +707,29 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(child: Text(etichetta, style: const TextStyle(color: kOro, fontSize: 12, fontWeight: FontWeight.w700))),
+          if (latenzaMs != null) Text('${(latenzaMs / 1000).toStringAsFixed(1)}s · ', style: TextStyle(color: _cTesto38, fontSize: 11)),
           Text(_data(e['quando']), style: TextStyle(color: _cTesto38, fontSize: 11)),
         ]),
         if (domanda.isNotEmpty) Text('D: $domanda', style: TextStyle(color: _cTesto70, fontSize: 12)),
         if (risposta.isNotEmpty) Text('R: $risposta', style: TextStyle(color: _cTesto70, fontSize: 12)),
         if (giusta != null && giusta.isNotEmpty)
           Text('Corretta: $giusta', style: const TextStyle(color: Colors.greenAccent, fontSize: 12)),
+        GestureDetector(
+          onTap: () => _dialogoTagFeedback(e),
+          child: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: tag.isEmpty
+                ? Text('+ aggiungi tag', style: TextStyle(color: _cTesto38, fontSize: 11))
+                : Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: kOro.withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(tag, style: const TextStyle(color: kOro, fontSize: 11)),
+                  ),
+          ),
+        ),
       ]),
     );
   }
@@ -680,6 +748,9 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     final storico = (d['storico'] as List?) ?? const [];
     final manutenzione = (d['manutenzione'] as String?) ?? '';
     final costi = d['costi'] as Map<String, dynamic>?;
+    final salute = d['salute'] as Map<String, dynamic>?;
+    final spazioModelloGB = (salute?['spazioModelloGB'] as num?)?.toDouble();
+    final spazioDisco = salute?['spazioDisco'] as Map<String, dynamic>?;
     final tariffaOraria = (costi?['tariffaOraria'] as num?)?.toDouble() ?? 0;
     // Se la voce più recente dello storico è un'accensione (e il pod risulta
     // ancora acceso ora), è acceso ininterrottamente da quel momento: se sono
@@ -740,6 +811,19 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
           padding: const EdgeInsets.only(top: 6),
           child: Text('In manutenzione: "$manutenzione"', style: const TextStyle(color: Colors.orangeAccent, fontSize: 12)),
         ),
+      if (spazioModelloGB != null || spazioDisco != null) ...[
+        _titolo('Spazio sul pod'),
+        if (spazioModelloGB != null) _riga('Modello + adattatore', '${spazioModelloGB.toStringAsFixed(2)} GB'),
+        if (spazioDisco != null)
+          _riga('Disco libero/totale', '${((spazioDisco['liberoGB'] as num?)?.toDouble() ?? 0).toStringAsFixed(1)} / ${((spazioDisco['totaleGB'] as num?)?.toDouble() ?? 0).toStringAsFixed(1)} GB'),
+      ] else if (macchina?['stato'] == 'RUNNING')
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 4),
+          child: Text(
+            'Spazio sul pod non ancora disponibile: aggiornerà da solo al prossimo riavvio del pod.',
+            style: TextStyle(color: _cTesto38, fontSize: 11),
+          ),
+        ),
       if (storico.isNotEmpty) ...[
         _titolo('Storico accensioni/spegnimenti'),
         for (final s in storico.take(12).whereType<Map>()) _storicoRiga(s),
@@ -751,6 +835,9 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     final addestramento = d['addestramento'] as Map<String, dynamic>?;
     final domande = (addestramento?['domandeFrequenti'] as List?) ?? const [];
     final andamento = (addestramento?['andamento'] as List?) ?? const [];
+    final tagPiuFrequenti = (addestramento?['tagPiuFrequenti'] as List?) ?? const [];
+    final tempoRispostaMedioMs = (addestramento?['tempoRispostaMedioMs'] as num?)?.toInt();
+    final tempoRispostaCampione = (addestramento?['tempoRispostaCampione'] as num?)?.toInt() ?? 0;
     return ListView(children: [
       _titolo('Azioni dirette'),
       Align(
@@ -768,6 +855,8 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       _riga('Riaddestramenti (LoRA)', '${addestramento?['riaddestramenti'] ?? 0}'),
       _riga('Ultimo riaddestramento', _data(addestramento?['riaddestramentoData'])),
       _riga('Correzioni non ancora incorporate', '${addestramento?['correzioniNonIncorporate'] ?? 0}'),
+      if (tempoRispostaMedioMs != null)
+        _riga('Tempo di risposta medio', '${(tempoRispostaMedioMs / 1000).toStringAsFixed(1)}s (su $tempoRispostaCampione scambi)'),
       if (andamento.isNotEmpty) ...[
         _titolo('Andamento (14 giorni)'),
         _andamentoGrafico(andamento),
@@ -776,6 +865,38 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         _titolo('Domande più frequenti'),
         for (final q in domande.whereType<Map>()) _domandaRiga(q),
       ],
+      if (tagPiuFrequenti.isNotEmpty) ...[
+        _titolo('Tag più usati sui feedback'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            for (final t in tagPiuFrequenti.whereType<Map>())
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: kOro.withOpacity(0.15), borderRadius: BorderRadius.circular(12)),
+                child: Text('${t['tag']} ×${t['volte']}', style: const TextStyle(color: kOro, fontSize: 12)),
+              ),
+          ],
+        ),
+      ],
+      _titolo(
+        'Dati di training',
+        extra: IconButton(
+          onPressed: _esportaTraining,
+          icon: Icon(Icons.download, size: 20, color: _cTesto60),
+          tooltip: 'Esporta come JSONL',
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Text(
+          'Esporta tutti gli scambi, le conferme e le correzioni come backup JSONL.',
+          style: TextStyle(color: _cTesto60, fontSize: 12),
+        ),
+      ),
     ]);
   }
 
@@ -830,9 +951,11 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
 
   Widget _tabUtenti(Map<String, dynamic> d) {
     final account = (d['account'] as List?) ?? const [];
+    final utentiAttivi7gg = (d['utentiAttivi7gg'] as num?)?.toInt() ?? 0;
     return ListView(children: [
       _titolo('Nuove registrazioni (ultimi 7 giorni)'),
       _registrazioniGrafico(account),
+      _riga('Dispositivi attivi (7 giorni)', '$utentiAttivi7gg'),
       _titolo('Account registrati (${account.length})'),
       if (account.isEmpty)
         Padding(
