@@ -137,4 +137,25 @@ void main() {
     expect(await a.feedback.inAttesa(), 0);
     expect(a.memoria.ricorda('capitale della francia')?.a, 'Parigi.');
   });
+
+  test('battuta di un personaggio: tono nel prompt, non tocca la chat, va nel feedback', () async {
+    final s = ServerFinto();
+    final a = await nuova(s);
+    final testo = await a.battutaPersonaggio(personaggioPerId('nova')!, 'ha indovinato al primo tentativo', parola: 'sole');
+    expect(testo, contains('ha indovinato al primo tentativo'));
+    final msgs = s.ultima!['messages'] as List;
+    expect(msgs.first['content'], contains('NOVA'));
+    expect(msgs.last['content'], contains('sole'));
+    expect(a.storia, isEmpty); // non è una conversazione: non resta in cronologia
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(s.ricevuti.last['tipo'], 'battuta_personaggio');
+    expect(s.ricevuti.last['personaggio'], 'nova');
+  });
+
+  test('personaggio sconosciuto o server spento: nessuna battuta', () async {
+    final s = ServerFinto()..acceso = false;
+    final a = await nuova(s);
+    expect(await a.battutaPersonaggio(personaggioPerId('atlas')!, 'ha sbagliato tre volte'), isNull);
+    expect(personaggioPerId('nyx'), isNull);
+  });
 }

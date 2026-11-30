@@ -7,6 +7,7 @@ import 'feedback.dart';
 import 'memoria.dart';
 import 'modello.dart';
 import 'nlm.dart';
+import 'personaggi.dart';
 import 'server.dart';
 
 /// Da dove arriva una risposta di Aehtra.
@@ -149,6 +150,27 @@ class Aehtra {
     await memoria.impara(domanda, giusta);
     await feedback.aggiungi({'tipo': 'correzione', 'domanda': domanda, 'risposta': risposta, 'risposta_giusta': giusta});
     feedback.invia();
+  }
+
+  /// Chiede ad Aehtra una battuta nella voce di un personaggio (vedi personaggi.dart):
+  /// lei resta la regista, ma la scrive nel suo tono. Non tocca la cronologia
+  /// della chat principale. Registra la battuta nel feedback per il pannello
+  /// admin (idea "portare i personaggi dentro aehtra_core"). Null se il
+  /// modello non è raggiungibile.
+  Future<String?> battutaPersonaggio(Personaggio p, String situazione, {String? parola}) async {
+    try {
+      final testo = await modello.chiediBattuta(p, situazione, parola: parola);
+      await feedback.aggiungi({
+        'tipo': 'battuta_personaggio',
+        'personaggio': p.id,
+        'situazione': situazione,
+        if (parola != null) 'parola': parola,
+        'risposta': testo,
+      });
+      return testo;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// La piccola rete compone una frase partendo da una parola della domanda.

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'archivio.dart';
+import 'personaggi.dart';
 import 'server.dart';
 
 /// Un turno della conversazione.
@@ -172,5 +173,41 @@ class Modello {
         .post(Uri.parse('$serverBase/api/aehtra/chat'), headers: _intestazioniAutomatiche, body: corpo)
         .timeout(const Duration(seconds: 60));
     return _leggiChat(r);
+  }
+
+  /// Chiede ad Aehtra una battuta breve nella voce di [p] (vedi personaggi.dart),
+  /// su [situazione] ed eventualmente su [parola]. Non usa la cronologia della
+  /// chat principale: è una riga isolata, pensata per i commenti di gioco
+  /// (idea "portare i personaggi dentro aehtra_core").
+  Future<String> chiediBattuta(Personaggio p, String situazione, {String? parola}) async {
+    final istruzionePersonaggio = 'Sei Aehtra, la IA di AFFINITY. Per questa battuta parli con la voce di '
+        '${p.nome}, un personaggio che tu, da regista invisibile, fai parlare quando serve: resti sempre '
+        'tu a deciderla, ma scrivila nel tono di ${p.nome} (${p.tono}). '
+        'Scrivi UNA sola frase breve e naturale in italiano, senza virgolette, senza firmarla con un nome, '
+        'senza spiegare cosa stai facendo. Niente saluti né frasi fatte.';
+    final contenutoUtente = parola == null ? situazione : '$situazione (parola: "$parola")';
+    final corpo = jsonEncode({
+      'model': 'aehtra',
+      'messages': [
+        {'role': 'system', 'content': istruzionePersonaggio},
+        {'role': 'user', 'content': contenutoUtente},
+      ],
+      'temperature': 0.85,
+      'max_tokens': 80,
+    });
+    if (manuale) {
+      try {
+        final r = await _http
+            .post(Uri.parse('$url/v1/chat/completions'), headers: _intestazioniManuali, body: corpo)
+            .timeout(const Duration(seconds: 30));
+        return _leggiChat(r);
+      } catch (_) {
+        // qualunque problema con l'indirizzo manuale: si prova comunque quello automatico
+      }
+    }
+    final r2 = await _http
+        .post(Uri.parse('$serverBase/api/aehtra/chat'), headers: _intestazioniAutomatiche, body: corpo)
+        .timeout(const Duration(seconds: 30));
+    return _leggiChat(r2);
   }
 }

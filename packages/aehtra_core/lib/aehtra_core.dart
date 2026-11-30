@@ -12,4 +12,5 @@ export 'src/feedback.dart';
 export 'src/memoria.dart';
 export 'src/modello.dart';
 export 'src/nlm.dart';
+export 'src/personaggi.dart';
 export 'src/server.dart';
