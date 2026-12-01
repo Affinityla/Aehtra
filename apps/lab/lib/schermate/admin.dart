@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import '../tema.dart';
 import 'personalita.dart';
+import 'file_addestramento.dart';
 import '../servizi/dispositivo.dart';
 
 /// Pannello admin dell'app Aehtra Lab: visibile solo a chi ha la chiave admin
@@ -1144,6 +1145,8 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     final tempoRispostaCampione = (addestramento?['tempoRispostaCampione'] as num?)?.toInt() ?? 0;
     final confronto = addestramento?['confrontoRiaddestramento'] as Map<String, dynamic>?;
     return ListView(children: [
+      // 1/12/2026: file d'addestramento dall'app, «Addestra adesso» e avanzamento in diretta
+      PannelloFileAddestramento(aehtra: widget.aehtra),
       _titolo('Azioni dirette'),
       Align(
         alignment: Alignment.centerLeft,

@@ -1,0 +1,381 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:aehtra_core/aehtra_core.dart';
+import 'package:archive/archive.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+
+import '../tema.dart';
+
+/// File d'addestramento di Aethra caricati dall'app (1/12/2026).
+///
+/// L'admin sceglie un .jsonl (o uno .zip con dentro dei .jsonl); il server lo
+/// controlla, toglie le righe che non vanno, sistema l'identità nel messaggio
+/// di sistema e lo tiene privato. Entra nell'addestramento solo dopo
+/// «Approva». «Addestra adesso» fa partire il lotto sul pod acceso, e qui sotto
+/// si vede l'avanzamento in percentuale con l'ora di fine stimata.
+class PannelloFileAddestramento extends StatefulWidget {
+  final Aehtra aehtra;
+  const PannelloFileAddestramento({super.key, required this.aehtra});
+  @override
+  State<PannelloFileAddestramento> createState() => _PannelloFileAddestramentoState();
+}
+
+class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
+  final _http = http.Client();
+  List<dynamic> _file = const [];
+  Map<String, dynamic> _approvati = const {};
+  Map<String, dynamic>? _prog;
+  bool _carico = true, _invio = false;
+  String? _errore;
+  Timer? _timer;
+
+  String get _base => widget.aehtra.modello.serverBase;
+  String get _chiave => widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
+  Uri _u(String p, [Map<String, String>? q]) => Uri.parse('$_base$p').replace(queryParameters: {
+        'k': _chiave,
+        'chi': widget.aehtra.modello.nomeUtente,
+        ...?q,
+      });
+
+  @override
+  void initState() {
+    super.initState();
+    _aggiorna();
+    // l'avanzamento si rilegge ogni 10 secondi finché il pannello è aperto
+    _timer = Timer.periodic(const Duration(seconds: 10), (_) => _leggiProgresso());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _http.close();
+    super.dispose();
+  }
+
+  Future<void> _aggiorna() async {
+    try {
+      final r = await _http.get(_u('/api/aehtra/dati-elenco')).timeout(const Duration(seconds: 20));
+      final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+      _file = (j['file'] as List?) ?? const [];
+      _approvati = (j['approvati'] as Map<String, dynamic>?) ?? const {};
+      _errore = null;
+    } catch (_) {
+      _errore = 'Non riesco a leggere i file dal server.';
+    }
+    await _leggiProgresso(ridisegna: false);
+    if (mounted) setState(() => _carico = false);
+  }
+
+  Future<void> _leggiProgresso({bool ridisegna = true}) async {
+    try {
+      final r = await _http.get(Uri.parse('$_base/api/aehtra/lotto-progresso')).timeout(const Duration(seconds: 15));
+      final p = (jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>)['progresso'] as Map<String, dynamic>?;
+      final eraAttivo = _prog?['attivo'] == true;
+      _prog = p;
+      if (eraAttivo && p?['attivo'] != true) unawaited(_aggiorna()); // finito: rileggo lo stato dei file
+      if (ridisegna && mounted) setState(() {});
+    } catch (_) {}
+  }
+
+  void _avviso(String t) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+  }
+
+  // ---------------- caricamento ----------------
+  Future<void> _carica() async {
+    final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: const ['jsonl', 'zip'], withData: true, allowMultiple: true);
+    if (r == null || r.files.isEmpty) return;
+    // da uno .zip si prendono tutti i .jsonl che contiene
+    final daMandare = <MapEntry<String, String>>[];
+    for (final f in r.files) {
+      final b = f.bytes;
+      if (b == null) continue;
+      if (f.name.toLowerCase().endsWith('.zip')) {
+        for (final a in ZipDecoder().decodeBytes(b)) {
+          if (a.isFile && a.name.toLowerCase().endsWith('.jsonl') && !a.name.contains('__MACOSX')) {
+            daMandare.add(MapEntry(a.name.split('/').last, utf8.decode(a.content as List<int>, allowMalformed: true)));
+          }
+        }
+      } else {
+        daMandare.add(MapEntry(f.name, utf8.decode(b, allowMalformed: true)));
+      }
+    }
+    if (daMandare.isEmpty) return _avviso('Nessun file .jsonl trovato.');
+    if (!mounted) return;
+    final scelta = await _chiediIdentita(daMandare.length);
+    if (scelta == null) return;
+    setState(() => _invio = true);
+    final rapporti = <Map<String, dynamic>>[];
+    for (final f in daMandare) {
+      try {
+        final q = scelta == 'esame' ? {'nome': f.key, 'tipo': 'esame'} : {'nome': f.key, 'identita': scelta};
+        final res = await _http
+            .post(_u('/api/aehtra/dati-carica', q), headers: const {'content-type': 'application/x-ndjson; charset=utf-8'}, body: utf8.encode(f.value))
+            .timeout(const Duration(seconds: 90));
+        final j = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        rapporti.add({'nome': f.key, ...j});
+      } catch (_) {
+        rapporti.add({'nome': f.key, 'ok': false, 'errore': 'Invio non riuscito: controlla la connessione.'});
+      }
+    }
+    if (!mounted) return;
+    setState(() => _invio = false);
+    await _aggiorna();
+    if (!mounted) return;
+    await showDialog<void>(context: context, builder: (_) => _DialogoRapporti(rapporti));
+  }
+
+  Future<String?> _chiediIdentita(int n) => showDialog<String>(
+        context: context,
+        builder: (c) => SimpleDialog(
+          backgroundColor: kCarta,
+          title: Text(n == 1 ? 'Che file è?' : 'Che file sono? ($n)', style: const TextStyle(color: kOro)),
+          children: [
+            _opzione(c, 'quotidiana', 'Uso quotidiano (consigliato)', 'Aethra come IA di tutti i giorni: scrivere, studiare, conti, vita quotidiana'),
+            _opzione(c, 'affinity', 'Regista di AFFINITY', 'Enigmi, personaggi, difficoltà: Aethra dentro il gioco'),
+            _opzione(c, 'originale', 'Lascia il messaggio di sistema', 'Tiene quello del file, togliendo solo il nome del creatore'),
+            _opzione(c, 'esame', 'È un esame (non si addestra)', 'Domande con la risposta attesa, usate solo per misurare Aethra prima e dopo'),
+          ],
+        ),
+      );
+
+  Widget _opzione(BuildContext c, String v, String t, String s) => SimpleDialogOption(
+        onPressed: () => Navigator.pop(c, v),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(t, style: const TextStyle(fontWeight: FontWeight.w600)),
+          Text(s, style: const TextStyle(fontSize: 12, color: Colors.white60)),
+        ]),
+      );
+
+  // ---------------- decisioni ----------------
+  Future<void> _esito(Map f, String azione) async {
+    if (azione == 'elimina') {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Eliminare il file?'),
+          content: Text('«${f['nome']}» verrà cancellato dal server. Non si può annullare.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annulla')),
+            TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Elimina')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    try {
+      final r = await _http
+          .post(_u('/api/aehtra/dati-esito'), headers: const {'content-type': 'application/json'}, body: jsonEncode({'id': f['id'], 'azione': azione}))
+          .timeout(const Duration(seconds: 20));
+      final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+      if (j['ok'] != true) _avviso(j['errore']?.toString() ?? 'Operazione non riuscita.');
+    } catch (_) {
+      _avviso('Operazione non riuscita: controlla la connessione.');
+    }
+    await _aggiorna();
+  }
+
+  Future<void> _addestraAdesso() async {
+    final a = _approvati;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Addestrare adesso?'),
+        content: Text('${a['file']} file approvati, ${a['esempi']} esempi.\n'
+            'Durata stimata su A100: circa ${a['minuti']} minuti'
+            '${(a['tariffa'] as num? ?? 0) > 0 ? ', costo circa ${(a['costo'] as num).toStringAsFixed(2).replaceAll('.', ',')} \$ (pod a ${(a['tariffa'] as num).toStringAsFixed(2).replaceAll('.', ',')} \$/ora)' : ''}.\n\n'
+            'Il pod deve essere acceso. Se Aethra peggiora all\'esame, il sistema rimette da solo la versione di prima.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annulla')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Addestra')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final r = await _http.post(_u('/api/aehtra/addestra-adesso')).timeout(const Duration(seconds: 40));
+      final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+      _avviso(j['ok'] == true ? 'Addestramento partito: l\'avanzamento compare qui sotto.' : (j['errore']?.toString() ?? 'Non è partito.'));
+    } catch (_) {
+      _avviso('Il server non risponde.');
+    }
+    await _leggiProgresso();
+  }
+
+  // ---------------- disegno ----------------
+  String _ora(String? iso) {
+    final d = DateTime.tryParse(iso ?? '')?.toLocal();
+    if (d == null) return '—';
+    return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  }
+
+  Widget _barraProgresso() {
+    final p = _prog;
+    if (p == null) return const SizedBox.shrink();
+    final attivo = p['attivo'] == true;
+    final perc = (p['percentuale'] as num?)?.toDouble() ?? 0;
+    final quando = DateTime.tryParse(p['quando']?.toString() ?? '');
+    final vecchio = quando != null && DateTime.now().difference(quando.toLocal()).inMinutes > 3;
+    if (!attivo && (quando == null || DateTime.now().difference(quando.toLocal()).inHours > 12)) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.only(top: 8, bottom: 4),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: kCarta, borderRadius: BorderRadius.circular(12), border: Border.all(color: kOro.withValues(alpha: .35))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: Text(attivo ? 'Addestramento in corso${(p['pezzo'] ?? '') != '' ? ' · ${p['pezzo']}' : ''}' : 'Ultimo addestramento: ${p['fase']}',
+                style: const TextStyle(color: kOro, fontWeight: FontWeight.w700)),
+          ),
+          Text('${perc.toStringAsFixed(perc >= 10 ? 0 : 1).replaceAll('.', ',')}%', style: const TextStyle(color: kOro, fontWeight: FontWeight.w800, fontSize: 18)),
+        ]),
+        const SizedBox(height: 8),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: LinearProgressIndicator(value: (perc / 100).clamp(0, 1), minHeight: 10, backgroundColor: Colors.white12, color: kOro),
+        ),
+        const SizedBox(height: 8),
+        if (attivo) ...[
+          Text('Fase ${p['fase_n']} di ${p['fasi']}: ${p['fase']}${(p['dettaglio'] ?? '') != '' ? ' · ${p['dettaglio']}' : ''}',
+              style: const TextStyle(fontSize: 13)),
+          Text('Fine stimata alle ${_ora(p['fine_stimata']?.toString())} · mancano circa ${((p['restano_min'] as num?) ?? 0).round()} min',
+              style: const TextStyle(fontSize: 13, color: Colors.white70)),
+          if (vecchio) const Text('Nessun aggiornamento da qualche minuto: il pod potrebbe essersi fermato.', style: TextStyle(fontSize: 12, color: Colors.orangeAccent)),
+        ] else
+          Text('Concluso alle ${_ora(p['quando']?.toString())}', style: const TextStyle(fontSize: 13, color: Colors.white70)),
+      ]),
+    );
+  }
+
+  static const _colori = {'da approvare': Colors.orangeAccent, 'approvato': Colors.lightGreenAccent, 'addestrato': Colors.lightBlueAccent, 'scartato': Colors.white38, 'esame': Colors.purpleAccent};
+
+  Widget _schedaFile(Map f) {
+    final rap = (f['rapporto'] as Map?) ?? const {};
+    final tolte = (rap['tolte'] as Map?) ?? const {};
+    final nTolte = tolte.values.fold<num>(0, (a, b) => a + (b as num));
+    final stato = f['stato']?.toString() ?? '';
+    return Card(
+      color: kCarta,
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      child: ExpansionTile(
+        title: Text(f['nome']?.toString() ?? '', style: const TextStyle(fontSize: 14)),
+        subtitle: Text('${f['esempi']} esempi${nTolte > 0 ? ' · $nTolte righe tolte' : ''} · ${_identita(f['identita'])}',
+            style: const TextStyle(fontSize: 12, color: Colors.white60)),
+        trailing: Text(stato, style: TextStyle(color: _colori[stato] ?? Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
+        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _RapportoFile(rap),
+          const SizedBox(height: 6),
+          Wrap(spacing: 8, children: [
+            if (stato == 'da approvare') FilledButton(onPressed: () => _esito(f, 'approva'), child: const Text('Approva')),
+            if (stato == 'da approvare') OutlinedButton(onPressed: () => _esito(f, 'scarta'), child: const Text('Scarta')),
+            TextButton(onPressed: () => _esito(f, 'elimina'), child: const Text('Elimina')),
+          ]),
+        ],
+      ),
+    );
+  }
+
+  String _identita(dynamic v) => switch (v) {
+        'quotidiana' => 'uso quotidiano',
+        'affinity' => 'regista di AFFINITY',
+        'originale' => 'sistema del file',
+        'esame' => 'esame',
+        _ => '—',
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    if (_chiave.isEmpty) return const SizedBox.shrink();
+    final esempi = (_approvati['esempi'] as num?) ?? 0;
+    final attivo = _prog?['attivo'] == true;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Padding(
+        padding: EdgeInsets.only(top: 14, bottom: 6),
+        child: Text('File d\'addestramento', style: TextStyle(color: kOro, fontWeight: FontWeight.w700, fontSize: 15)),
+      ),
+      const Text('Carica un .jsonl o uno .zip: il server lo controlla e lo tiene privato. Entra nell\'addestramento solo dopo «Approva».',
+          style: TextStyle(fontSize: 12, color: Colors.white60)),
+      const SizedBox(height: 8),
+      Wrap(spacing: 8, runSpacing: 6, children: [
+        OutlinedButton.icon(
+          icon: _invio ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.upload_file, size: 18),
+          onPressed: _invio ? null : _carica,
+          label: Text(_invio ? 'Invio e controllo…' : 'Carica file'),
+        ),
+        FilledButton.icon(
+          icon: const Icon(Icons.model_training, size: 18),
+          onPressed: esempi > 0 && !attivo ? _addestraAdesso : null,
+          label: Text(attivo ? 'Addestramento in corso' : 'Addestra adesso ($esempi esempi)'),
+        ),
+      ]),
+      _barraProgresso(),
+      if (_carico) const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator()),
+      if (_errore != null) Text(_errore!, style: const TextStyle(color: Colors.orangeAccent, fontSize: 12)),
+      for (final f in _file) _schedaFile(f as Map),
+    ]);
+  }
+}
+
+/// Resoconto del controllo di un file: righe tolte con il motivo, avvisi, esempi a caso da leggere.
+class _RapportoFile extends StatelessWidget {
+  final Map rap;
+  const _RapportoFile(this.rap);
+  @override
+  Widget build(BuildContext context) {
+    final tolte = (rap['tolte'] as Map?) ?? const {};
+    final avvisi = (rap['avvisi'] as Map?) ?? const {};
+    final campioni = (rap['campioni'] as List?) ?? const [];
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Righe nel file: ${rap['righe']} · tenute: ${rap['valide']}', style: const TextStyle(fontSize: 13)),
+      for (final e in tolte.entries) Text('✗ ${e.value} tolte: ${e.key}', style: const TextStyle(fontSize: 12, color: Colors.orangeAccent)),
+      for (final e in avvisi.entries) Text('⚠ ${e.value}: ${e.key}', style: const TextStyle(fontSize: 12, color: Colors.amberAccent)),
+      if (campioni.isNotEmpty) ...[
+        const SizedBox(height: 6),
+        const Text('Esempi presi a caso, da rileggere prima di approvare:', style: TextStyle(fontSize: 12, color: Colors.white60)),
+        for (final c in campioni)
+          Container(
+            margin: const EdgeInsets.only(top: 6),
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: Colors.white.withValues(alpha: .05), borderRadius: BorderRadius.circular(8)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('D: ${(c as Map)['domanda']}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 3),
+              Text('R: ${c['risposta']}', style: const TextStyle(fontSize: 12, color: Colors.white70)),
+            ]),
+          ),
+      ],
+    ]);
+  }
+}
+
+class _DialogoRapporti extends StatelessWidget {
+  final List<Map<String, dynamic>> rapporti;
+  const _DialogoRapporti(this.rapporti);
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        backgroundColor: kCarta,
+        title: const Text('Controllo dei file', style: TextStyle(color: kOro)),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: ListView(shrinkWrap: true, children: [
+            for (final r in rapporti) ...[
+              Text(r['nome']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w700)),
+              if (r['ok'] == true)
+                _RapportoFile(((r['file'] as Map?)?['rapporto'] as Map?) ?? const {})
+              else ...[
+                Text(r['errore']?.toString() ?? 'Non caricato.', style: const TextStyle(color: Colors.orangeAccent, fontSize: 13)),
+                if (r['rapporto'] is Map) _RapportoFile(r['rapporto'] as Map),
+              ],
+              const Divider(),
+            ],
+            const Text('I file caricati restano «da approvare»: aprili nell\'elenco per leggerli e approvarli.', style: TextStyle(fontSize: 12, color: Colors.white60)),
+          ]),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
+      );
+}
