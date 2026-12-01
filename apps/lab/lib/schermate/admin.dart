@@ -48,12 +48,39 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     _cercaCtl.addListener(() => setState(() => _query = _cercaCtl.text.trim().toLowerCase()));
     _carica();
     // Si aggiorna da solo ogni minuto mentre è aperto (stato, costi, spazio).
+    _leggiPausaEnigmi();
     _aggiorna = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted && !_carico) _carica(silenzioso: true);
     });
   }
 
   Timer? _aggiorna;
+  bool? _pausaEnigmi;
+
+  Future<void> _leggiPausaEnigmi() async {
+    try {
+      final r = await http.get(Uri.parse('${widget.aehtra.modello.serverBase}/api/aehtra/pausa-enigmi')).timeout(const Duration(seconds: 15));
+      final j = jsonDecode(r.body);
+      if (mounted) setState(() => _pausaEnigmi = j is Map && j['pausa'] == true);
+    } catch (_) {}
+  }
+
+  Future<void> _impostaPausaEnigmi(bool v) async {
+    final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
+    try {
+      final r = await http
+          .post(Uri.parse('${widget.aehtra.modello.serverBase}/api/aehtra/pausa-enigmi'),
+              headers: {'content-type': 'application/json', 'x-aehtra-admin': chiave}, body: jsonEncode({'pausa': v, 'da': 'pannello'}))
+          .timeout(const Duration(seconds: 15));
+      if (r.statusCode == 200) {
+        if (mounted) setState(() => _pausaEnigmi = v);
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Non riuscito: controlla la chiave admin.')));
+      }
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Server non raggiungibile.')));
+    }
+  }
 
   @override
   void dispose() {
@@ -930,6 +957,19 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         subtitle: Text('Come risponde e come suona', style: TextStyle(color: _cTesto60, fontSize: 12)),
         trailing: Icon(Icons.chevron_right, color: _cTesto38),
         onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PersonalitaPage(aehtra: widget.aehtra))),
+      ),
+      _titolo('Enigmi'),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        activeColor: kOro,
+        secondary: Icon(_pausaEnigmi == true ? Icons.pause_circle_outline : Icons.auto_awesome, color: kOro),
+        title: Text('Creazione di enigmi in pausa', style: TextStyle(color: _cTesto, fontSize: 14)),
+        subtitle: Text(
+          _pausaEnigmi == null ? 'Leggo lo stato…' : (_pausaEnigmi! ? 'Aehtra non crea enigmi nuovi' : 'Aehtra crea enigmi a ogni ciclo'),
+          style: TextStyle(color: _cTesto60, fontSize: 12),
+        ),
+        value: _pausaEnigmi ?? false,
+        onChanged: _pausaEnigmi == null ? null : _impostaPausaEnigmi,
       ),
       _titolo('Costi'),
       // La tariffa arriva da sola dal pod acceso (campo "cost" di RunPod):

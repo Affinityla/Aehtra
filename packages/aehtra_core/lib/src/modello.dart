@@ -106,6 +106,9 @@ class Modello {
         'content-type': 'application/json',
         'connection': 'close',
         if (sessione.isNotEmpty) 'x-aehtra-sessione': sessione,
+        // Chiave admin salvata nel pannello: il server segna la chat come
+        // «admin verificato» solo se questa coincide (1/12/2026).
+        if ((_archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty) 'x-aehtra-admin': _archivio.leggi('pod-chiave-admin')!,
       };
 
   /// Toglie il ragionamento interno del modello (<think>…</think>) dalla risposta.
