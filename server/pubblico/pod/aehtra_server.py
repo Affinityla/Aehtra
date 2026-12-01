@@ -7,6 +7,7 @@ Espone: POST /v1/chat/completions  {messages:[...], max_tokens?, temperature?}
          GET  /salute              controllo rapido che il modello sia pronto
 """
 import json
+import re
 import os
 # 1/12/2026: transformers scarica dall'hub kernel già compilati (pacchetto «kernels»)
 # che chiedono un triton più nuovo di quello di torch: il modello non si caricava
@@ -325,6 +326,33 @@ def _chat_vllm(msgs, req):
     return {"choices": [{"message": {"role": "assistant", "content": testo.strip()}}], "created": int(time.time()), "model": "aehtra"}
 
 
+def _fine_turno(tok):
+    """Id dei segni che chiudono un turno (<|im_end|>, <|endoftext|>…). Se il modello usa una
+    generation_config senza <|im_end|>, il testo non si ferma e Aethra continua a scrivere da sola
+    anche i turni dell'utente («user… assistant…»): qui si indicano espliciti."""
+    t = getattr(tok, "tokenizer", tok)
+    ids = set()
+    for s in ("<|im_end|>", "<|endoftext|>", "<|eot_id|>"):
+        try:
+            i = t.convert_tokens_to_ids(s)
+        except Exception:
+            continue
+        if isinstance(i, int) and i >= 0 and i != getattr(t, "unk_token_id", None):
+            ids.add(i)
+    if getattr(t, "eos_token_id", None) is not None:
+        ids.add(t.eos_token_id)
+    return sorted(ids)
+
+
+_RUOLO_FINTO = re.compile(r"(?:^|\n)\s*(?:user|assistant|system)\s*(?:\n|$)")
+
+
+def _taglia_turni_finti(testo):
+    """Rete di sicurezza: se compare un'etichetta di ruolo («\nuser\n», «\nassistant\n») il testo finisce lì."""
+    m = _RUOLO_FINTO.search(testo)
+    return testo[: m.start()].rstrip() if m else testo
+
+
 def _genera_a_pezzi(tok, model, enc, parametri):
     """Genera in un thread e restituisce i pezzi di testo appena pronti, come
     eventi SSE {"choices":[{"delta":{"content": ...}}]} e infine [DONE]."""
@@ -339,9 +367,25 @@ def _genera_a_pezzi(tok, model, enc, parametri):
 
     threading.Thread(target=lavora, daemon=True).start()
     try:
+        visto, inviato = "", 0
         for pezzo in streamer:
-            if pezzo:
-                yield "data: " + json.dumps({"choices": [{"delta": {"content": pezzo}}]}, ensure_ascii=False) + "\n\n"
+            if not pezzo:
+                continue
+            visto += pezzo
+            tagliato = _taglia_turni_finti(visto)
+            if len(tagliato) < len(visto):  # comparso un turno finto: si manda solo ciò che sta prima e ci si ferma
+                resto = tagliato[inviato:]
+                if resto:
+                    yield "data: " + json.dumps({"choices": [{"delta": {"content": resto}}]}, ensure_ascii=False) + "\n\n"
+                break
+            # si trattiene l'ultimo pezzetto: potrebbe essere l'inizio di un'etichetta di ruolo
+            sicuro = max(inviato, len(visto) - 12)
+            if sicuro > inviato:
+                yield "data: " + json.dumps({"choices": [{"delta": {"content": visto[inviato:sicuro]}}]}, ensure_ascii=False) + "\n\n"
+                inviato = sicuro
+        else:
+            if len(visto) > inviato:
+                yield "data: " + json.dumps({"choices": [{"delta": {"content": visto[inviato:]}}]}, ensure_ascii=False) + "\n\n"
     except Exception as e:
         yield "data: " + json.dumps({"errore": str(e)[:200]}, ensure_ascii=False) + "\n\n"
     yield "data: [DONE]\n\n"
@@ -411,12 +455,13 @@ def chat(req: RichiestaChat):
         max_new_tokens=min(int(req.max_tokens or 300), int(os.environ.get("MAX_TOKENS", "1500"))),
         do_sample=(req.temperature or 0) > 0.01,
         temperature=max(req.temperature or 0.7, 0.01),
+        eos_token_id=_fine_turno(tok) or None,
     )
     if req.stream:
         return StreamingResponse(_genera_a_pezzi(tok, model, enc, parametri), media_type="text/event-stream")
     with torch.no_grad():
         out = model.generate(**enc, **parametri)
-    risposta = tok.decode(out[0][enc["input_ids"].shape[1]:], skip_special_tokens=True).strip()
+    risposta = _taglia_turni_finti(tok.decode(out[0][enc["input_ids"].shape[1]:], skip_special_tokens=True).strip())
     return {
         "choices": [{"message": {"role": "assistant", "content": risposta}}],
         "created": int(time.time()),
