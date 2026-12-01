@@ -1,6 +1,7 @@
 {
   // Server di Aethra (1/12/2026): indirizzo proprio aehtra.giveme1m.it, separato dal gioco.
   // - /pod/*  : gli script del pod (scaricati da avvio.sh a ogni accensione), da pubblico/pod
+  // - RunPod  : punto d'ingresso «RunPod» (solo per il Worker del gioco), con la chiave RUNPOD_API_KEY che sta solo qui
   // - il resto: inoltrato al Worker del gioco «affinity» con un service binding, dove per ora
   //   stanno ancora i dati (enigmi, feedback, lotto) e la gestione del pod.
   "name": "aehtra",
