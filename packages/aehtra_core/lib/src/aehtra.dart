@@ -99,10 +99,10 @@ class Aehtra {
 
   /// Risponde: prima il suo modello, se non è raggiungibile memoria e piccola rete.
   /// Con [onPezzo] la risposta del modello arriva man mano (streaming).
-  Future<Risposta> rispondi(String domanda, {void Function(String testoFinora)? onPezzo}) async {
+  Future<Risposta> rispondi(String domanda, {void Function(String testoFinora)? onPezzo, String? foto}) async {
     final q = domanda.trim();
     if (q.isEmpty) return const Risposta('', Fonte.nessuna);
-    _ricordaTurno(Turno(true, q));
+    _ricordaTurno(Turno(true, q, foto));
 
     String? motivo;
     if (modello.configurato) {
@@ -110,6 +110,11 @@ class Aehtra {
         final cronometro = Stopwatch()..start();
         final a = await modello.chiedi(storia, onPezzo: onPezzo);
         cronometro.stop();
+        // la foto è già stata vista: non la si tiene in memoria
+        if (foto != null) {
+          final i = storia.lastIndexWhere((t) => t.io && t.foto != null);
+          if (i >= 0) storia[i] = Turno(true, storia[i].testo);
+        }
         _ricordaTurno(Turno(false, a));
         await memoria.impara(q, a);
         // Qualche scambio precedente (idea "replay conversazione intera"): dà

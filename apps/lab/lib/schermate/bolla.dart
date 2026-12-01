@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/material.dart';
 import '../tema.dart';
@@ -12,7 +13,9 @@ class Msg {
   final String? domanda;
   /// Risposta che Aehtra sta ancora scrivendo (streaming).
   final bool inDiretta;
-  Msg(this.io, this.testo, {this.nota, this.pensa = false, this.domanda, this.inDiretta = false});
+  /// Foto mandata con il messaggio (solo per mostrarla nella bolla).
+  final Uint8List? foto;
+  Msg(this.io, this.testo, {this.nota, this.pensa = false, this.domanda, this.inDiretta = false, this.foto});
 
   /// Messaggio di Aehtra con la nota giusta secondo da dove arriva la risposta.
   factory Msg.daRisposta(Risposta r, String domanda) => Msg(false, r.testo, domanda: domanda, nota: switch (r.fonte) {
@@ -40,6 +43,14 @@ class Bolla extends StatelessWidget {
           border: x.io ? null : Border.all(color: const Color(0x33FFFFFF)),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (x.foto != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.memory(x.foto!, width: 200, fit: BoxFit.cover, cacheWidth: 400),
+              ),
+            ),
           if (x.nota != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),

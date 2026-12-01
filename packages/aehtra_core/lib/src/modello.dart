@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -10,7 +11,9 @@ import 'server.dart';
 class Turno {
   final bool io;
   final String testo;
-  const Turno(this.io, this.testo);
+  /// Foto allegata (data URL base64), solo per il messaggio appena scritto.
+  final String? foto;
+  const Turno(this.io, this.testo, [this.foto]);
 }
 
 /// Il modello linguistico di Aehtra, addestrato e affinato appositamente, che gira sul pod RunPod.
@@ -109,9 +112,41 @@ class Modello {
         // Chiave admin salvata nel pannello: il server segna la chat come
         // «admin verificato» solo se questa coincide (1/12/2026).
         if ((_archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty) 'x-aehtra-admin': _archivio.leggi('pod-chiave-admin')!,
+        // Chi scrive (codice casuale del telefono): i file che manda li ritrova solo lui.
+        'x-aehtra-utente': utenteId,
         // Ricerca web spenta dal menu accanto alla casella di testo (1/12/2026).
         if (_archivio.leggi('ricerca-web') == '0') 'x-aehtra-ricerca': '0',
       };
+
+  /// Codice casuale e stabile di questo telefono, creato alla prima richiesta.
+  String get utenteId {
+    var id = _archivio.leggi('utente-id') ?? '';
+    if (id.isEmpty) {
+      final r = Random.secure();
+      id = List.generate(24, (_) => 'abcdefghijklmnopqrstuvwxyz0123456789'[r.nextInt(36)]).join();
+      _archivio.scrivi('utente-id', id);
+    }
+    return id;
+  }
+
+  /// Manda ad Aehtra il testo di un file (già estratto sul telefono): lo potrà
+  /// consultare in chat e ci studierà sopra. Restituisce un messaggio da mostrare.
+  Future<String> mandaFile(String nome, String testo) async {
+    final r = await _http
+        .post(Uri.parse('$serverBase/api/aehtra/file'),
+            headers: _intestazioniAutomatiche, body: jsonEncode({'nome': nome, 'testo': testo}))
+        .timeout(const Duration(seconds: 90));
+    Map<String, dynamic> j;
+    try {
+      j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+    } catch (_) {
+      throw 'Il server non ha accettato il file (errore ${r.statusCode}).';
+    }
+    if (r.statusCode != 200 || j['ok'] != true) throw (j['errore'] as String?) ?? 'File non accettato (errore ${r.statusCode}).';
+    return j['troncato'] == true
+        ? 'Ho letto la prima parte di «$nome» (era molto lungo): ora puoi farmi domande.'
+        : 'Ho letto «$nome»: ora puoi farmi domande sul suo contenuto.';
+  }
 
   /// Toglie il ragionamento interno del modello (<think>…</think>) dalla risposta.
   static String pulisci(String s) =>
@@ -197,7 +232,17 @@ class Modello {
       'messages': [
         {'role': 'system', 'content': istruzioni},
         {'role': 'system', 'content': chiScrive},
-        for (final t in storia) {'role': t.io ? 'user' : 'assistant', 'content': t.testo},
+        for (var i = 0; i < storia.length; i++)
+          {
+            'role': storia[i].io ? 'user' : 'assistant',
+            // La foto parte solo con l'ultimo messaggio, non a ogni domanda dopo.
+            'content': storia[i].foto != null && i == storia.length - 1
+                ? [
+                    {'type': 'text', 'text': storia[i].testo},
+                    {'type': 'image_url', 'image_url': {'url': storia[i].foto}},
+                  ]
+                : storia[i].testo,
+          },
       ],
       'temperature': 0.7,
       'max_tokens': 400,

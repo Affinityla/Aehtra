@@ -1,11 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import '../main.dart' show aehtraGlobale;
 import '../servizi/avvio.dart';
+import '../servizi/lettore_file.dart';
 import '../servizi/voce.dart';
 import '../tema.dart';
 import 'account.dart';
@@ -216,10 +220,16 @@ class _ChatPageState extends State<ChatPage> {
     _giu(anima: false);
   }
 
+  // Foto scelta col tasto 📎, in attesa di partire con il prossimo messaggio.
+  Uint8List? _fotoInAttesa;
+
   Future<void> _invia([String? testo]) async {
-    final q = (testo ?? _ctl.text).trim();
+    final foto = _fotoInAttesa;
+    var q = (testo ?? _ctl.text).trim();
+    if (q.isEmpty && foto != null) q = 'Cosa vedi in questa foto?';
     final a = _aehtra;
     if (q.isEmpty || a == null || _occupata) return;
+    _fotoInAttesa = null;
     await _lettore?.ferma();
     if (_ascolto) await _fermaAscolto(invia: false);
     HapticFeedback.lightImpact();
@@ -227,8 +237,8 @@ class _ChatPageState extends State<ChatPage> {
     setState(() {
       _mostraSug = false;
       _occupata = true;
-      _msgs.add(Msg(true, q));
-      _msgs.add(Msg(false, 'Aehtra sta pensando…', pensa: true));
+      _msgs.add(Msg(true, q, foto: foto));
+      _msgs.add(Msg(false, foto != null ? 'Aehtra sta guardando la foto…' : 'Aehtra sta pensando…', pensa: true));
     });
     _giu();
     // Parla solo se chi usa l'app l'ha chiesto: altoparlante acceso o
@@ -237,7 +247,7 @@ class _ChatPageState extends State<ChatPage> {
     if (parla) await _lettore?.inizia();
     // Streaming: la bolla si riempie mentre Aehtra scrive, e la voce legge
     // ogni frase appena è conclusa.
-    final r = await a.rispondi(q, onPezzo: (finora) {
+    final r = await a.rispondi(q, foto: foto != null ? 'data:image/jpeg;base64,${base64Encode(foto)}' : null, onPezzo: (finora) {
       if (!mounted) return;
       _pezzoInAttesa = finora;
       _timerPezzo ??= Timer(const Duration(milliseconds: 100), _mostraPezzo);
@@ -442,6 +452,7 @@ class _ChatPageState extends State<ChatPage> {
             ),
           ),
           if ((_aehtra?.archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty) _pulsantiAdmin(),
+          if (_fotoInAttesa != null) _anteprimaFoto(),
           _barraScrittura(),
         ]),
         ),
@@ -482,6 +493,86 @@ class _ChatPageState extends State<ChatPage> {
         ),
       );
 
+  // Tasto 📎 (1/12/2026): foto (fotocamera o galleria) o file da far leggere ad Aehtra.
+  Widget _menuAllega() => PopupMenuButton<String>(
+        tooltip: 'Allega',
+        icon: Icon(Icons.attach_file, color: _fotoInAttesa != null ? kOro : Colors.white70),
+        color: kBarra,
+        enabled: !_occupata,
+        onSelected: (v) => v == 'file' ? _scegliFile() : _scegliFoto(v == 'fotocamera' ? ImageSource.camera : ImageSource.gallery),
+        itemBuilder: (_) => const [
+          PopupMenuItem(value: 'fotocamera', child: Text('Scatta una foto')),
+          PopupMenuItem(value: 'galleria', child: Text('Foto dalla galleria')),
+          PopupMenuItem(value: 'file', child: Text('File (PDF, Word, Excel, CSV, testo)')),
+        ],
+      );
+
+  Future<void> _scegliFoto(ImageSource origine) async {
+    try {
+      final x = await ImagePicker().pickImage(source: origine, maxWidth: 1280, maxHeight: 1280, imageQuality: 75);
+      if (x == null) return;
+      final dati = await x.readAsBytes();
+      if (!mounted) return;
+      setState(() => _fotoInAttesa = dati);
+      _avviso('Foto pronta: scrivi una domanda o invia così.');
+    } catch (_) {
+      _avviso('Non riesco ad aprire le foto: controlla i permessi dell\'app.');
+    }
+  }
+
+  Future<void> _scegliFile() async {
+    final a = _aehtra;
+    if (a == null) return;
+    try {
+      final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: LettoreFile.estensioni, withData: true);
+      final f = r?.files.single;
+      if (f == null || f.bytes == null) return;
+      if (f.size > 15 * 1024 * 1024) {
+        _avviso('File troppo grande (massimo 15 MB).');
+        return;
+      }
+      setState(() {
+        _occupata = true;
+        _msgs.add(Msg(true, '📎 ${f.name}'));
+        _msgs.add(Msg(false, 'Aehtra sta leggendo il file…', pensa: true));
+      });
+      _giu();
+      final testo = LettoreFile.leggi(f.name, f.bytes!);
+      final esito = await a.modello.mandaFile(f.name, testo);
+      if (!mounted) return;
+      setState(() {
+        _msgs.removeWhere((x) => x.pensa);
+        _msgs.add(Msg(false, esito));
+        _occupata = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _msgs.removeWhere((x) => x.pensa);
+        _msgs.add(Msg(false, e is String ? e : 'Non sono riuscita a leggere il file.'));
+        _occupata = false;
+      });
+    }
+    _giu();
+  }
+
+  Widget _anteprimaFoto() => Container(
+        color: const Color(0xF20E0A20),
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+        alignment: Alignment.centerLeft,
+        child: Stack(children: [
+          ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.memory(_fotoInAttesa!, height: 70, cacheHeight: 140)),
+          Positioned(
+            right: 0,
+            top: 0,
+            child: GestureDetector(
+              onTap: () => setState(() => _fotoInAttesa = null),
+              child: const CircleAvatar(radius: 11, backgroundColor: Colors.black54, child: Icon(Icons.close, size: 14, color: Colors.white)),
+            ),
+          ),
+        ]),
+      );
+
   bool get _ricercaWeb => (_aehtra?.archivio.leggi('ricerca-web') ?? '1') != '0';
 
   // Menu a tendina accanto alla casella: ricerca web attiva o disattiva.
@@ -508,6 +599,7 @@ class _ChatPageState extends State<ChatPage> {
           border: Border(top: BorderSide(color: Color(0x22FFFFFF))),
         ),
         child: Row(children: [
+          _menuAllega(),
           _menuRicerca(),
           Expanded(
             child: TextField(
