@@ -95,7 +95,7 @@ void main() {
     await tester.tapAt(const Offset(200, 100));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Aehtra').first);
+    await tester.tap(find.text('Aethra').first);
     await tester.pumpAndSettle();
     await foto('4_collegamento');
   });

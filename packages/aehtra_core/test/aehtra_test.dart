@@ -93,7 +93,7 @@ void main() {
     await a.rispondi('Come ti chiami?');
     final msgs = s.ultima!['messages'] as List;
     expect(msgs.first['role'], 'system');
-    expect(msgs.first['content'], contains('Aehtra'));
+    expect(msgs.first['content'], contains('Aethra'));
     expect(msgs[1]['role'], 'system');
     expect(msgs.length, 5); // istruzioni + chi scrive + domanda + risposta + domanda
     expect(s.ultima!['model'], 'aehtra');
