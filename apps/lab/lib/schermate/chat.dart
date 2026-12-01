@@ -441,12 +441,46 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ),
           ),
+          if ((_aehtra?.archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty) _pulsantiAdmin(),
           _barraScrittura(),
         ]),
         ),
       ),
     );
   }
+
+  // Pulsanti rapidi solo per l'admin (1/12/2026): mandano un comando già scritto.
+  static const _comandiRapidi = <(String, String)>[
+    ('Enigmi oggi', 'Quanti enigmi hai creato oggi, divisi per tema?'),
+    ('Riepilogo', 'Fammi il riepilogo di oggi: enigmi, chat e feedback.'),
+    ('Da approvare', 'Quanti feedback sono da approvare?'),
+    ('Pausa enigmi', 'Metti in pausa gli enigmi.'),
+    ('Riprendi enigmi', 'Riprendi gli enigmi.'),
+    ('Riaddestra', 'Avvia il riaddestramento ora.'),
+    ('Comandi', 'Che comandi hai?'),
+  ];
+
+  Widget _pulsantiAdmin() => Container(
+        color: const Color(0xF20E0A20),
+        height: 44,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          children: [
+            for (final (etichetta, testo) in _comandiRapidi)
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: ActionChip(
+                  label: Text(etichetta, style: const TextStyle(fontSize: 12, color: kOro)),
+                  backgroundColor: kBarra,
+                  side: const BorderSide(color: Color(0x33E9C88D)),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _occupata ? null : () => _invia(testo),
+                ),
+              ),
+          ],
+        ),
+      );
 
   Widget _barraScrittura() => Container(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),

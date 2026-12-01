@@ -222,10 +222,12 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(conferma ? 'Confermato 👍' : 'Corretto 👎', style: const TextStyle(fontSize: 11, color: kOro)),
+        Text(e['tipo'] == 'ricerca' ? 'Ricerca web 🔎' : (conferma ? 'Confermato 👍' : 'Corretto 👎'), style: const TextStyle(fontSize: 11, color: kOro)),
         Text('Domanda: ${e['domanda']}', style: const TextStyle(fontSize: 12)),
         Text('Aehtra ha risposto: ${e['risposta']}', style: const TextStyle(fontSize: 12)),
         if (giusta.isNotEmpty) Text('Risposta giusta: $giusta', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+        for (final f in ((e['fonti'] as List?) ?? const []).whereType<Map>())
+          Text('Fonte: ${f['titolo'] ?? ''}', style: TextStyle(fontSize: 11, color: _cTesto.withOpacity(0.6))),
         Row(children: [
           TextButton(onPressed: () => _valutaFeedback(e, 'approva'), child: const Text('Approva', style: TextStyle(fontSize: 12))),
           TextButton(onPressed: () => _modificaEApprova(e), child: const Text('Modifica', style: TextStyle(fontSize: 12))),
