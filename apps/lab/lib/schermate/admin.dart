@@ -61,6 +61,8 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   Timer? _aggiorna;
   bool? _pausaEnigmi;
   bool _riavviando = false;
+  List<Map<String, dynamic>>? _podElenco;
+  String? _podElencoErrore;
 
   Future<void> _leggiPausaEnigmi() async {
     try {
@@ -146,6 +148,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       await _caricaFeedback(base, chiave);
       await _caricaDaApprovare();
       await _caricaFile();
+      await _caricaPod();
     } catch (_) {
       setState(() {
         _carico = false;
@@ -159,6 +162,22 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   /// flusso /api/fb/eventi usato anche dal gioco per i suoi enigmi, ma qui
   /// teniamo solo gli eventi di tipo "chat"/"conferma"/"correzione", cioè
   /// quelli che riguardano Aehtra stessa.
+  /// Elenco dei pod dell'account RunPod (nome, stato, GPU, VRAM, RAM): i
+  /// disponibili arrivano già per primi dal server.
+  Future<void> _caricaPod() async {
+    final j = await _getAdmin('/api/aehtra/pod-elenco');
+    if (!mounted) return;
+    final lista = (j['pods'] as List?)?.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    setState(() {
+      if (lista != null) {
+        _podElenco = lista;
+        _podElencoErrore = null;
+      } else {
+        _podElencoErrore = (j['errore'] as String?) ?? 'Non riesco a leggere i pod.';
+      }
+    });
+  }
+
   Future<void> _caricaFeedback(String base, String chiave) async {
     try {
       final k = Uri.encodeComponent(chiave);
@@ -1174,6 +1193,51 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         ]),
       );
 
+  String _gb(num? v) => v == null ? '—' : '${v % 1 == 0 ? v.toInt() : v.toStringAsFixed(1)} GB';
+
+  /// Una riga della lista «I tuoi pod»: pallino verde se acceso, rosso se
+  /// spento; GPU, VRAM e RAM sotto il nome.
+  Widget _podRiga(Map<String, dynamic> p) {
+    final acceso = p['acceso'] == true;
+    final disponibile = p['disponibile'] == true;
+    final inUso = p['inUso'] == true;
+    final gpu = (p['gpu'] as String?) ?? 'GPU non assegnata';
+    final costo = (p['costo'] as num?)?.toDouble();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: _chiaro ? const Color(0xFFEDE6D6) : kBarra,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: inUso ? kOro : Colors.transparent),
+      ),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(padding: const EdgeInsets.only(top: 4, right: 10), child: _pallino(acceso ? Colors.greenAccent : Colors.redAccent)),
+        Expanded(
+          child: Opacity(
+            opacity: disponibile ? 1 : 0.55,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${p['nome']}', style: TextStyle(color: _cTesto, fontSize: 14, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Text(gpu, style: TextStyle(color: _cTesto70, fontSize: 12)),
+              const SizedBox(height: 2),
+              Text('VRAM ${_gb(p['vramGb'] as num?)} · RAM ${_gb(p['ramGb'] as num?)}'
+                  '${costo != null ? ' · \$${costo.toStringAsFixed(2)}/h' : ''}',
+                  style: TextStyle(color: _cTesto60, fontSize: 12)),
+            ]),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text(acceso ? 'Acceso' : 'Spento',
+              style: TextStyle(color: acceso ? Colors.greenAccent : Colors.redAccent, fontSize: 12, fontWeight: FontWeight.w700)),
+          if (inUso) const Text('In uso', style: TextStyle(color: kOro, fontSize: 11)),
+          if (!disponibile) Text('Senza GPU', style: TextStyle(color: _cTesto38, fontSize: 11)),
+        ]),
+      ]),
+    );
+  }
+
   Widget _tabPod(Map<String, dynamic> d) {
     final pod = d['pod'] as Map<String, dynamic>?;
     final macchina = d['macchina'] as Map<String, dynamic>?;
@@ -1184,6 +1248,8 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     final spazioModelloGB = (salute?['spazioModelloGB'] as num?)?.toDouble();
     final spazioDisco = salute?['spazioDisco'] as Map<String, dynamic>?;
     final tariffaOraria = (costi?['tariffaOraria'] as num?)?.toDouble() ?? 0;
+    final elenco = _podElenco;
+    final disponibili = elenco?.where((p) => p['disponibile'] == true).length ?? 0;
     // Se la voce più recente dello storico è un'accensione (e il pod risulta
     // ancora acceso ora), è acceso ininterrottamente da quel momento: se sono
     // già parecchie ore, vale la pena avvisare per non lasciarlo acceso a
@@ -1194,10 +1260,10 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       if (quando != null) accesoDa = DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(quando.toInt()));
     }
     return ListView(children: [
-      _titolo('Stato', extra: _pallino(_coloreStato(macchina?['stato'] as String?))),
+      // ── 1. Stato di Aethra adesso ──
+      _titolo('Stato adesso', extra: _pallino(_coloreStato(macchina?['stato'] as String?))),
       _riga('Macchina', (macchina?['stato'] as String?) ?? '—'),
-      if (macchina?['nome'] != null || macchina?['id'] != null)
-        _riga('Pod in uso', '${macchina?['nome'] ?? ''} (${macchina?['id'] ?? '—'})'),
+      if (macchina?['nome'] != null) _riga('Pod in uso', '${macchina!['nome']}'),
       if (macchina?['gpu'] != null) _riga('GPU', macchina!['gpu'] as String),
       if (macchina?['errore'] != null)
         Padding(
@@ -1205,7 +1271,14 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
           child: Text('${macchina!['errore']}', style: const TextStyle(color: Colors.orangeAccent, fontSize: 12)),
         ),
       _riga('Ultimo uso in chat', _data(pod?['ultimoUsoChat'])),
-      _riga('Ultimo avvio richiesto', _data(pod?['ultimoAvvioRichiesto'])),
+      if (accesoDa != null && accesoDa.inHours >= 3)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            '⚠️ Acceso ininterrottamente da ${accesoDa.inHours}h: controlla se serve ancora.',
+            style: const TextStyle(color: Colors.orangeAccent, fontSize: 12),
+          ),
+        ),
       if (macchina?['stato'] == 'RUNNING')
         Padding(
           padding: const EdgeInsets.only(top: 10),
@@ -1218,36 +1291,25 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
             ),
           ),
         ),
-      if (accesoDa != null && accesoDa.inHours >= 3)
+
+      // ── 2. I pod dell'account ──
+      _titolo('I tuoi pod${elenco != null ? ' ($disponibili disponibili su ${elenco.length})' : ''}'),
+      if (_podElencoErrore != null)
         Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text(
-            '⚠️ Acceso ininterrottamente da ${accesoDa.inHours}h: controlla se serve ancora.',
-            style: const TextStyle(color: Colors.orangeAccent, fontSize: 12),
-          ),
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(_podElencoErrore!, style: const TextStyle(color: Colors.orangeAccent, fontSize: 12)),
         ),
-      _titolo('Personalità'),
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: const Icon(Icons.face_retouching_natural, color: kOro),
-        title: Text('Carattere e voce di Aethra', style: TextStyle(color: _cTesto, fontSize: 14)),
-        subtitle: Text('Come risponde e come suona', style: TextStyle(color: _cTesto60, fontSize: 12)),
-        trailing: Icon(Icons.chevron_right, color: _cTesto38),
-        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PersonalitaPage(aehtra: widget.aehtra))),
-      ),
-      _titolo('Enigmi'),
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        activeColor: kOro,
-        secondary: Icon(_pausaEnigmi == true ? Icons.pause_circle_outline : Icons.auto_awesome, color: kOro),
-        title: Text('Creazione di enigmi in pausa', style: TextStyle(color: _cTesto, fontSize: 14)),
-        subtitle: Text(
-          _pausaEnigmi == null ? 'Leggo lo stato…' : (_pausaEnigmi! ? 'Aethra non crea enigmi nuovi' : 'Aethra crea enigmi a ogni ciclo'),
-          style: TextStyle(color: _cTesto60, fontSize: 12),
-        ),
-        value: _pausaEnigmi ?? false,
-        onChanged: _pausaEnigmi == null ? null : _impostaPausaEnigmi,
-      ),
+      if (elenco == null && _podElencoErrore == null)
+        Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text('Leggo i pod…', style: TextStyle(color: _cTesto60, fontSize: 13)))
+      else if (elenco != null && elenco.isEmpty)
+        Text('Nessun pod sull\'account RunPod.', style: TextStyle(color: _cTesto60, fontSize: 13))
+      else if (elenco != null) ...[
+        for (final p in elenco) _podRiga(p),
+        Text('I disponibili (con una GPU assegnata) sono in cima. «Accendi» sceglie da solo il più veloce.',
+            style: TextStyle(color: _cTesto38, fontSize: 11)),
+      ],
+
+      // ── 3. Costi ──
       _titolo('Costi'),
       // La tariffa arriva da sola dal pod acceso (campo "cost" di RunPod):
       // niente più da inserire a mano (30/11/2026, richiesta di Andrei).
@@ -1269,19 +1331,8 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       _riga('Spesa mese corrente', '\$${((costi?['costoMeseCorrente'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)}'),
       _riga('Spesa mese scorso', '\$${((costi?['costoMeseScorso'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)}'),
       _riga('Proiezione fine mese', '\$${((costi?['proiezioneFineMese'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)}'),
-      _titolo('Manutenzione'),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: OutlinedButton(
-          onPressed: () => _dialogoManutenzione(manutenzione),
-          child: Text(manutenzione.isEmpty ? 'Attiva manutenzione' : 'Modifica/disattiva', style: const TextStyle(fontSize: 12)),
-        ),
-      ),
-      if (manutenzione.isNotEmpty)
-        Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Text('In manutenzione: "$manutenzione"', style: const TextStyle(color: Colors.orangeAccent, fontSize: 12)),
-        ),
+
+      // ── 4. Spazio sul pod ──
       if (spazioModelloGB != null || spazioDisco != null) ...[
         _titolo('Spazio sul pod'),
         if (spazioModelloGB != null) _riga('Modello + adattatore', '${spazioModelloGB.toStringAsFixed(2)} GB'),
@@ -1295,12 +1346,55 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
             style: TextStyle(color: _cTesto38, fontSize: 11),
           ),
         ),
+
+      // ── 5. Manutenzione ──
+      _titolo('Manutenzione'),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton(
+          onPressed: () => _dialogoManutenzione(manutenzione),
+          child: Text(manutenzione.isEmpty ? 'Attiva manutenzione' : 'Modifica/disattiva', style: const TextStyle(fontSize: 12)),
+        ),
+      ),
+      if (manutenzione.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text('In manutenzione: "$manutenzione"', style: const TextStyle(color: Colors.orangeAccent, fontSize: 12)),
+        ),
+
+      // ── 6. Storico ──
       if (storico.isNotEmpty) ...[
-        _titolo('Storico accensioni/spegnimenti'),
+        _titolo('Storico accensioni, spegnimenti e reset'),
         for (final s in storico.take(12).whereType<Map>()) _storicoRiga(s),
       ],
+      const SizedBox(height: 16),
     ]);
   }
+
+  /// Personalità ed Enigmi: erano nella scheda Pod ma riguardano Aethra, non la macchina.
+  List<Widget> _sezioneAethra() => [
+        _titolo('Aethra'),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.face_retouching_natural, color: kOro),
+          title: Text('Carattere e voce di Aethra', style: TextStyle(color: _cTesto, fontSize: 14)),
+          subtitle: Text('Come risponde e come suona', style: TextStyle(color: _cTesto60, fontSize: 12)),
+          trailing: Icon(Icons.chevron_right, color: _cTesto38),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PersonalitaPage(aehtra: widget.aehtra))),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          activeColor: kOro,
+          secondary: Icon(_pausaEnigmi == true ? Icons.pause_circle_outline : Icons.auto_awesome, color: kOro),
+          title: Text('Creazione di enigmi in pausa', style: TextStyle(color: _cTesto, fontSize: 14)),
+          subtitle: Text(
+            _pausaEnigmi == null ? 'Leggo lo stato…' : (_pausaEnigmi! ? 'Aethra non crea enigmi nuovi' : 'Aethra crea enigmi a ogni ciclo'),
+            style: TextStyle(color: _cTesto60, fontSize: 12),
+          ),
+          value: _pausaEnigmi ?? false,
+          onChanged: _pausaEnigmi == null ? null : _impostaPausaEnigmi,
+        ),
+      ];
 
   Widget _tabAddestramento(Map<String, dynamic> d) {
     final addestramento = d['addestramento'] as Map<String, dynamic>?;
@@ -1313,6 +1407,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     return ListView(children: [
       // 1/12/2026: file d'addestramento dall'app, «Addestra adesso» e avanzamento in diretta
       PannelloFileAddestramento(aehtra: widget.aehtra),
+      ..._sezioneAethra(),
       _titolo('Azioni dirette'),
       Align(
         alignment: Alignment.centerLeft,
