@@ -36,6 +36,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   Map<String, dynamic>? _dati;
   List<dynamic> _feedback = const [];
   List<dynamic> _daApprovare = const [];
+  List<dynamic> _file = const [];
   String? _errore;
   bool _carico = true;
   bool _chiaro = false;
@@ -142,6 +143,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       });
       await _caricaFeedback(base, chiave);
       await _caricaDaApprovare();
+      await _caricaFile();
     } catch (_) {
       setState(() {
         _carico = false;
@@ -189,6 +191,43 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     final j = await _getAdmin('/api/aehtra/feedback-da-approvare');
     if (!mounted) return;
     setState(() => _daApprovare = (j['eventi'] as List?) ?? const []);
+  }
+
+  /// File e foto mandati ad Aehtra (da tutti gli utenti), con il tasto Elimina.
+  Future<void> _caricaFile() async {
+    final j = await _getAdmin('/api/aehtra/file-elenco');
+    if (!mounted) return;
+    setState(() => _file = (j['file'] as List?) ?? const []);
+  }
+
+  Future<void> _eliminaFile(Map f) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Eliminare?'),
+        content: Text('«${f['nome']}» sparisce dalla memoria di Aehtra. Non si può annullare.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Elimina')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    if (await _postAdmin('/api/aehtra/file-elimina', {'id': f['id']})) await _caricaFile();
+  }
+
+  Widget _fileRiga(Map f) {
+    final foto = f['tipo'] == 'foto';
+    final chi = f['globale'] == true ? 'tuo (vale per tutti)' : 'di un utente (${(f['utente'] as String? ?? '').padRight(6).substring(0, 6)}…)';
+    return ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(foto ? Icons.photo : Icons.description, color: kOro, size: 20),
+      title: Text('${f['nome']}', style: const TextStyle(fontSize: 12)),
+      subtitle: Text('$chi · ${_data(f['quando'])} · ${f['pezzi']} pezzi${foto ? '' : (f['studiato'] == true ? ' · studiato' : ' · da studiare')}',
+          style: TextStyle(fontSize: 11, color: _cTesto.withOpacity(0.6))),
+      trailing: IconButton(icon: const Icon(Icons.delete_outline, size: 20), tooltip: 'Elimina', onPressed: () => _eliminaFile(f)),
+    );
   }
 
   Future<void> _valutaFeedback(Map e, String azione, {String? testo}) async {
@@ -1113,12 +1152,27 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
           child: const Text('Avvia riaddestramento ora', style: TextStyle(fontSize: 12)),
         ),
       ),
+      const SizedBox(height: 6),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(
+          icon: const Icon(Icons.tune, size: 16),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CalibraAffinita(aehtra: widget.aehtra))),
+          label: const Text('Calibra le affinità (vota le coppie)', style: TextStyle(fontSize: 12)),
+        ),
+      ),
       _titolo('Da approvare (${_daApprovare.length})'),
       if (_daApprovare.isEmpty)
         const Text('Nessuna correzione o conferma in attesa.', style: TextStyle(fontSize: 12))
       else
         for (final e in _daApprovare.whereType<Map>()) _daApprovareRiga(e),
+      _titolo('File e foto mandati ad Aehtra (${_file.length})'),
+      if (_file.isEmpty)
+        const Text('Nessun file o foto.', style: TextStyle(fontSize: 12))
+      else
+        for (final f in _file.whereType<Map>()) _fileRiga(f),
       _titolo('Statistiche'),
+      _riga('Ricerche web oggi', '${(d['ricercheWeb'] as Map?)?['oggi'] ?? 0} su ${(d['ricercheWeb'] as Map?)?['limite'] ?? 30}'),
       _riga('Lezioni totali', '${addestramento?['lezioniTotali'] ?? 0}'),
       _riga('Insegnate da Andrei', '${addestramento?['insegnateDaAndrei'] ?? 0}'),
       _riga('Scambi in chat', '${addestramento?['chatEventi'] ?? 0}'),
@@ -1490,6 +1544,126 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
           ]),
         ),
       ),
+    );
+  }
+}
+
+
+/// Calibrazione dei pesi delle cinque affinità (1/12/2026): l'admin vota da 0 a
+/// 100 quanto sono vicine due parole; con i voti si ricalcolano i pesi del totale.
+class CalibraAffinita extends StatefulWidget {
+  final Aehtra aehtra;
+  const CalibraAffinita({super.key, required this.aehtra});
+  @override
+  State<CalibraAffinita> createState() => _CalibraAffinitaState();
+}
+
+class _CalibraAffinitaState extends State<CalibraAffinita> {
+  final _http = http.Client();
+  List<Map> _coda = [];
+  int _totale = 0, _votate = 0;
+  double _voto = 50;
+  bool _carico = true, _invio = false;
+  String? _errore;
+
+  @override
+  void initState() {
+    super.initState();
+    _carica();
+  }
+
+  @override
+  void dispose() {
+    _http.close();
+    super.dispose();
+  }
+
+  Uri _url() {
+    final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
+    return Uri.parse('${widget.aehtra.modello.serverBase}/api/aehtra/calibra').replace(queryParameters: {'k': chiave});
+  }
+
+  Future<void> _carica() async {
+    try {
+      final r = await _http.get(_url()).timeout(const Duration(seconds: 15));
+      final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+      setState(() {
+        _coda = ((j['prossime'] as List?) ?? const []).whereType<Map>().toList();
+        _totale = (j['totale'] as num?)?.toInt() ?? 0;
+        _votate = (j['votate'] as num?)?.toInt() ?? 0;
+        _carico = false;
+        _errore = null;
+        _voto = 50;
+      });
+    } catch (_) {
+      setState(() {
+        _carico = false;
+        _errore = 'Non riesco a caricare le coppie: controlla la connessione.';
+      });
+    }
+  }
+
+  Future<void> _manda(Map c, {bool salta = false}) async {
+    setState(() => _invio = true);
+    try {
+      await _http
+          .post(_url(), headers: const {'content-type': 'application/json'}, body: jsonEncode(salta ? {'id': c['id'], 'salta': true} : {'id': c['id'], 'voto': _voto.round()}))
+          .timeout(const Duration(seconds: 15));
+      setState(() {
+        _coda.removeAt(0);
+        if (!salta) _votate++;
+        _voto = 50;
+      });
+      if (_coda.isEmpty) await _carica();
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Voto non salvato: riprova.')));
+    }
+    if (mounted) setState(() => _invio = false);
+  }
+
+  String _descrivi(double v) => v >= 95
+      ? 'stessa cosa'
+      : v >= 75
+          ? 'molto vicine'
+          : v >= 50
+              ? 'collegate'
+              : v >= 25
+                  ? 'poco collegate'
+                  : v >= 5
+                      ? 'quasi niente'
+                      : 'nessun legame';
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _coda.isEmpty ? null : _coda.first;
+    return Scaffold(
+      appBar: AppBar(title: Text('Calibra le affinità ($_votate/$_totale)')),
+      body: _carico
+          ? const Center(child: CircularProgressIndicator())
+          : _errore != null
+              ? Center(child: Text(_errore!))
+              : c == null
+                  ? const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('Finito! Grazie: ora posso ricalcolare i pesi delle affinità.', textAlign: TextAlign.center)))
+                  : Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        LinearProgressIndicator(value: _totale == 0 ? 0 : _votate / _totale, color: kOro),
+                        const SizedBox(height: 28),
+                        const Text('Parola da indovinare', textAlign: TextAlign.center, style: TextStyle(fontSize: 13)),
+                        Text('${c['a']}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w700, color: kOro)),
+                        const SizedBox(height: 18),
+                        const Text('Tentativo del giocatore', textAlign: TextAlign.center, style: TextStyle(fontSize: 13)),
+                        Text('${c['b']}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 30),
+                        Text('Quanto sono vicine? ${_voto.round()} — ${_descrivi(_voto)}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 15)),
+                        Slider(value: _voto, min: 0, max: 100, divisions: 20, label: '${_voto.round()}', onChanged: _invio ? null : (v) => setState(() => _voto = v)),
+                        const Text('0 = nessun legame · 100 = stessa cosa', textAlign: TextAlign.center, style: TextStyle(fontSize: 11)),
+                        const Spacer(),
+                        FilledButton(onPressed: _invio ? null : () => _manda(c), child: const Text('Salva e avanti')),
+                        const SizedBox(height: 8),
+                        TextButton(onPressed: _invio ? null : () => _manda(c, salta: true), child: const Text('Salta (non so)')),
+                      ]),
+                    ),
     );
   }
 }
