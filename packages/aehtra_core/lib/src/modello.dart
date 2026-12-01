@@ -116,6 +116,9 @@ class Modello {
         'x-aehtra-utente': utenteId,
         // Ricerca web spenta dal menu accanto alla casella di testo (1/12/2026).
         if (_archivio.leggi('ricerca-web') == '0') 'x-aehtra-ricerca': '0',
+        // Nome detto da chi scrive («mi chiamo…»): resta salvato solo su questo
+        // telefono; il server lo passa ad Aehtra ma non lo conserva (1/12/2026).
+        if ((_archivio.leggi('nome-utente') ?? '').isNotEmpty) 'x-aehtra-nome': Uri.encodeComponent(_archivio.leggi('nome-utente')!),
       };
 
   /// Codice casuale e stabile di questo telefono, creato alla prima richiesta.
@@ -219,14 +222,14 @@ class Modello {
   /// riceve il testo scritto finora a ogni nuovo pezzo, e il Future restituisce
   /// la risposta completa alla fine.
   Future<String> chiedi(List<Turno> storia, {void Function(String testoFinora)? onPezzo}) async {
-    final nome = nomeUtente;
+    // 1/12/2026: Aehtra conosce un nome solo se chi scrive glielo dice in chat
+    // («mi chiamo…»); quel nome resta salvato solo su questo telefono.
+    final nome = _archivio.leggi('nome-utente') ?? '';
     final chiScrive = nome.isEmpty
-        ? 'Non sai con certezza chi ti sta scrivendo in questa chat: non dare per scontato che sia '
-            'Andrei, il tuo creatore, né un personaggio del gioco. Resta vaga sull\'identità di chi '
-            'scrive, a meno che te lo dica lei stessa nel messaggio.'
-        : 'La persona che ti sta scrivendo adesso in questa chat si è registrata con il nome "$nome": '
-            'usalo quando è naturale farlo, ma non dare comunque per scontato che sia Andrei, il tuo '
-            'creatore, a meno che non te lo dica lei stessa.';
+        ? 'Non sai come si chiama chi ti scrive: non usare nessun nome per chiamarlo. '
+            'Se te lo dice lui, potrai usarlo.'
+        : 'Chi ti scrive ti ha detto di chiamarsi "$nome": usalo quando è naturale. '
+            'Questo nome resta solo sul suo telefono.';
     final corpo = jsonEncode({
       'model': 'aehtra',
       'messages': [

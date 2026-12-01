@@ -204,10 +204,24 @@ class _AccountState extends State<_Account> {
         const Text('Chi sei', style: TextStyle(color: kOro, fontSize: 18, fontWeight: FontWeight.w700)),
         const SizedBox(height: 6),
         const Text(
-          'Se ti registri, Aehtra impara il tuo nome e lo usa quando parla con te. '
-          'Se non ti registri, resta vaga su chi le sta scrivendo: va benissimo lo stesso.',
+          'Aehtra conosce il tuo nome solo se glielo dici in chat («mi chiamo…»). '
+          'Il nome resta salvato solo su questo telefono, mai sul server.',
           style: TextStyle(color: Colors.white60, fontSize: 13),
         ),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(
+            child: Text(
+              widget.aehtra.nome.isEmpty ? 'Aehtra non sa come ti chiami.' : 'Aehtra ti chiama: ${widget.aehtra.nome}',
+              style: const TextStyle(color: Colors.white, fontSize: 14),
+            ),
+          ),
+          if (widget.aehtra.nome.isNotEmpty)
+            TextButton(
+              onPressed: () => setState(() => widget.aehtra.impostaNome('')),
+              child: const Text('Dimentica'),
+            ),
+        ]),
         const SizedBox(height: 14),
         if (registrata) ...[
           Text('Registrata/o come ${widget.aehtra.modello.nomeUtente}.',

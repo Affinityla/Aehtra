@@ -102,6 +102,7 @@ class Aehtra {
   Future<Risposta> rispondi(String domanda, {void Function(String testoFinora)? onPezzo, String? foto}) async {
     final q = domanda.trim();
     if (q.isEmpty) return const Risposta('', Fonte.nessuna);
+    _leggiNome(q);
     _ricordaTurno(Turno(true, q, foto));
 
     String? motivo;
@@ -124,10 +125,10 @@ class Aehtra {
         final cronologia = precedenti.length > 6 ? precedenti.sublist(precedenti.length - 6) : precedenti;
         await feedback.aggiungi({
           'tipo': 'chat',
-          'domanda': q,
-          'risposta': a,
+          'domanda': senzaNome(q),
+          'risposta': senzaNome(a),
           'latenzaMs': cronometro.elapsedMilliseconds,
-          if (cronologia.isNotEmpty) 'cronologia': cronologia.map((t) => {'io': t.io, 'testo': t.testo}).toList(),
+          if (cronologia.isNotEmpty) 'cronologia': cronologia.map((t) => {'io': t.io, 'testo': senzaNome(t.testo)}).toList(),
         });
         return Risposta(a, Fonte.modello);
       } catch (e) {
@@ -148,16 +149,58 @@ class Aehtra {
     return Risposta(motivo, Fonte.nessuna);
   }
 
+  /// Nome che chi usa l'app ha detto ad Aehtra («mi chiamo…»). Resta solo
+  /// su questo telefono: non va mai nei feedback né nei dati del server (1/12/2026).
+  String get nome => archivio.leggi('nome-utente') ?? '';
+  void impostaNome(String n) {
+    final p = n.trim();
+    archivio.scrivi('nome-utente', p.isEmpty ? '' : p[0].toUpperCase() + p.substring(1));
+  }
+
+  static final _reNome = RegExp(
+      r"\b(?:mi chiamo|chiamami|il mio nome (?:è|e'|e)|puoi chiamarmi|sono)\s+([A-Za-zÀ-ÖØ-öø-ÿ'’]{2,30})(?=$|[\s,.!?;:])",
+      caseSensitive: false);
+  static const _nonNomi = {
+    'io', 'qui', 'qua', 'nuovo', 'nuova', 'pronto', 'pronta', 'stanco', 'stanca', 'contento', 'contenta', 'felice',
+    'triste', 'tornato', 'tornata', 'curioso', 'curiosa', 'un', 'una', 'il', 'la', 'lo', 'di', 'da', 'in', 'a', 'al',
+    'sul', 'con', 'per', 'molto', 'ancora', 'sempre', 'già', 'gia', 'solo', 'sola', 'bravo', 'brava', 'stufo', 'stufa',
+    'arrivato', 'arrivata', 'occupato', 'occupata', 'admin', 'italiano', 'italiana', 'così', 'cosi', 'appena', 'tuo', 'tua',
+    'd\'accordo', 'sicuro', 'sicura', 'certo', 'certa', 'le', 'gli', 'i', 'mai', 'tutto', 'tutta',
+  };
+
+  /// Riconosce «mi chiamo Luca» (e simili) e «dimentica il mio nome».
+  void _leggiNome(String q) {
+    final t = q.toLowerCase();
+    if (RegExp(r"(dimentica|cancella|togli|scorda)\w*\s+(il\s+)?(mio\s+)?nome|non\s+chiamarmi\s+(più\s+)?per\s+nome").hasMatch(t)) {
+      impostaNome('');
+      return;
+    }
+    final m = _reNome.firstMatch(q);
+    if (m == null) return;
+    final n = m.group(1)!;
+    if (_nonNomi.contains(n.toLowerCase())) return;
+    // con «sono …» vale come nome solo se è scritto con la maiuscola («sono Luca», non «sono stanco»)
+    if (m.group(0)!.toLowerCase().startsWith('sono') && n[0] == n[0].toLowerCase()) return;
+    impostaNome(n);
+  }
+
+  /// Toglie il nome detto dall'utente da un testo che lascia il telefono.
+  String senzaNome(String t) {
+    final n = nome;
+    if (n.isEmpty) return t;
+    return t.replaceAll(RegExp(r'(?<![\wÀ-ÿ])' + RegExp.escape(n) + r'(?![\wÀ-ÿ])', caseSensitive: false), '[nome]');
+  }
+
   /// Il padrone conferma che la risposta era giusta: diventa un esempio da imparare.
   Future<void> conferma(String domanda, String risposta) async {
-    await feedback.aggiungi({'tipo': 'conferma', 'domanda': domanda, 'risposta': risposta});
+    await feedback.aggiungi({'tipo': 'conferma', 'domanda': senzaNome(domanda), 'risposta': senzaNome(risposta)});
     feedback.invia();
   }
 
   /// Il padrone corregge una risposta: Aehtra la ricorda subito e la impara alla prossima accensione.
   Future<void> correggi(String domanda, String risposta, String giusta) async {
     await memoria.impara(domanda, giusta);
-    await feedback.aggiungi({'tipo': 'correzione', 'domanda': domanda, 'risposta': risposta, 'risposta_giusta': giusta});
+    await feedback.aggiungi({'tipo': 'correzione', 'domanda': senzaNome(domanda), 'risposta': senzaNome(risposta), 'risposta_giusta': senzaNome(giusta)});
     feedback.invia();
   }
 
