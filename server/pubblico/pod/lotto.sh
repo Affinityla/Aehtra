@@ -111,6 +111,7 @@ rimetti() { rm -rf $A.scartato; mv $A $A.scartato 2>/dev/null; [ -d $A.precedent
 # GPU grande (>= 40 GB liberi nel complesso): Aehtra resta accesa durante l'addestramento e si addestra senza checkpointing
 MEM=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -1)
 if [ "${MEM:-0}" -ge 60000 ]; then export GC=0; dico "GPU da ${MEM} MB: Aehtra resta accesa"
+elif [ "${MEM:-0}" -ge 40000 ]; then dico "GPU da ${MEM} MB: Aehtra resta accesa (addestramento con checkpointing)"
 else pkill -f 'uvicorn aehtra_server:app'; sleep 8; dico "Aehtra spenta per addestrare"; fi
 [ -f $D/prova8_ok ] || PROVA=8 python3 aehtra_addestra.py >> $D/log.txt 2>&1 || { dico "ERRORE nella prova a 8 passi: $(tail -3 $D/log.txt | tr '\n' ' ' | cut -c1-300)"; cat $D/coda.jsonl >> $Q 2>/dev/null; rm -f $D/coda.jsonl; riavvia; dico "Aehtra riaccesa senza modifiche"; kill $SVEGLIA; exit 1; }
 touch $D/prova8_ok; dico "parto${PEZZO:+ con $PEZZO}"; fase addestramento
