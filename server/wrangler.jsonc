@@ -8,7 +8,13 @@
   "main": "index.js",
   "compatibility_date": "2025-11-01",
   "assets": { "directory": "./pubblico", "binding": "ASSETS" },
-  "services": [{ "binding": "GIOCO", "service": "affinity" }],
+  "services": [
+    { "binding": "GIOCO", "service": "affinity" },
+    { "binding": "VERIFICA", "service": "affinity", "entrypoint": "Verifica" }
+  ],
+  // archivio di Aethra
+  "durable_objects": { "bindings": [{ "name": "DATI", "class_name": "Dati" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Dati"] }],
   "routes": [{ "pattern": "aehtra.giveme1m.it", "custom_domain": true }],
   "observability": { "logs": { "enabled": true } }
 }

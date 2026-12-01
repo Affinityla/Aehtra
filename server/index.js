@@ -1,6 +1,8 @@
 // Server di Aethra: vedi wrangler.jsonc.
 // I file in pubblico/ (gli script del pod) li serve Cloudflare prima di arrivare qui.
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { Dati, gruppoDi } from "./dati.js";
+export { Dati };
 
 // Chiamate a RunPod (1/12/2026): la chiave RUNPOD_API_KEY sta SOLO qui. Il Worker del gioco
 // non la conosce: quando deve accendere, spegnere o elencare i pod chiama questo punto
@@ -35,6 +37,25 @@ export default {
     const u = new URL(req.url);
     if (u.pathname === "/" || u.pathname === "") {
       return new Response("Aethra · server", { headers: { "content-type": "text/plain; charset=utf-8" } });
+    }
+    // Rotte già spostate qui (archivio di Aethra). La prima volta si copiano i dati dal gioco.
+    const gruppo = gruppoDi(u.pathname);
+    if (gruppo && env.DATI && env.VERIFICA) {
+      const dati = env.DATI.get(env.DATI.idFromName("aethra"));
+      const corpo = req.method === "POST" ? await req.text() : null;
+      try {
+        await dati.assicura(gruppo);
+        const k = u.searchParams.get("k") || req.headers.get("x-aehtra-admin") || "";
+        const v = k ? await env.VERIFICA.chiave(k) : { admin: false, pod: false };
+        return await dati.rotta(u.pathname, req.method, u.search, corpo, { admin: v.admin, pod: v.pod, chi: u.searchParams.get("chi") || "" });
+      } catch (e) {
+        console.log("ARCHIVIO_AETHRA", gruppo, String((e && e.stack) || e));
+        // se l'archivio di Aethra non risponde, si torna alla strada di prima (i dati del gioco)
+        req = new Request(req.url, { method: req.method, headers: req.headers, body: corpo });
+      }
+    }
+    if (u.pathname === "/api/aethra-interno/gruppi") {
+      return Response.json(await env.DATI.get(env.DATI.idFromName("aethra")).statoGruppi());
     }
     // Tutto il resto va al Worker del gioco, che oggi custodisce ancora i dati di Aethra.
     // Si passa anche il paese di chi chiama, che il service binding non porta da solo.
