@@ -46,9 +46,13 @@ class Bolla extends StatelessWidget {
           if (x.foto != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.memory(x.foto!, width: 200, fit: BoxFit.cover, cacheWidth: 400),
+              // Tocca la foto per vederla a tutto schermo e ingrandirla.
+              child: GestureDetector(
+                onTap: () => apriFoto(context, x.foto!),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.memory(x.foto!, width: 200, fit: BoxFit.cover, cacheWidth: 400),
+                ),
               ),
             ),
           if (x.nota != null)
@@ -75,5 +79,77 @@ class Bolla extends StatelessWidget {
       ),
       Flexible(child: GestureDetector(onLongPress: onTieniPremuto, child: bolla)),
     ]);
+  }
+}
+
+/// Foto a tutto schermo: si ingrandisce con due dita (o doppio tocco) e si chiude
+/// con la X o trascinando verso il basso.
+void apriFoto(BuildContext context, Uint8List dati) {
+  Navigator.of(context).push(PageRouteBuilder(
+    opaque: false,
+    barrierColor: Colors.black,
+    pageBuilder: (_, __, ___) => _FotoGrande(dati),
+    transitionsBuilder: (_, a, __, figlio) => FadeTransition(opacity: a, child: figlio),
+  ));
+}
+
+class _FotoGrande extends StatefulWidget {
+  final Uint8List dati;
+  const _FotoGrande(this.dati);
+  @override
+  State<_FotoGrande> createState() => _FotoGrandeState();
+}
+
+class _FotoGrandeState extends State<_FotoGrande> {
+  final _ctl = TransformationController();
+  double _giu = 0;
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  bool get _ingrandita => _ctl.value.getMaxScaleOnAxis() > 1.01;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black.withValues(alpha: (1 - _giu / 400).clamp(0.3, 1.0)),
+      body: Stack(children: [
+        GestureDetector(
+          onDoubleTap: () => setState(() => _ctl.value = _ingrandita ? Matrix4.identity() : (Matrix4.identity()..scale(2.5))),
+          onVerticalDragUpdate: _ingrandita ? null : (d) => setState(() => _giu = (_giu + d.delta.dy).clamp(0, 600)),
+          onVerticalDragEnd: _ingrandita
+              ? null
+              : (_) {
+                  if (_giu > 120) {
+                    Navigator.of(context).pop();
+                  } else {
+                    setState(() => _giu = 0);
+                  }
+                },
+          child: Transform.translate(
+            offset: Offset(0, _giu),
+            child: InteractiveViewer(
+              transformationController: _ctl,
+              minScale: 1,
+              maxScale: 6,
+              onInteractionEnd: (_) => setState(() {}),
+              child: Center(child: Image.memory(widget.dati, fit: BoxFit.contain)),
+            ),
+          ),
+        ),
+        SafeArea(
+          child: Align(
+            alignment: Alignment.topRight,
+            child: IconButton(
+              icon: const Icon(Icons.close, color: Colors.white, size: 30),
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+          ),
+        ),
+      ]),
+    );
   }
 }
