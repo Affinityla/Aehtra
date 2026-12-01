@@ -115,6 +115,9 @@ class Modello {
   static String pulisci(String s) =>
       s.replaceAll(RegExp(r'<think>[\s\S]*?</think>'), '').replaceAll(RegExp(r'^[\s\S]*</think>'), '').trim();
 
+  /// Vero solo se l'ultimo controllo di salute ha detto che la voce del pod è pronta.
+  bool voceDisponibile = false;
+
   String _leggiSalute(http.Response r, String idSeOk) {
     Map<String, dynamic> j;
     try {
@@ -122,6 +125,10 @@ class Modello {
     } catch (_) {
       throw 'Il server risponde con errore ${r.statusCode}.';
     }
+    // La voce esiste solo se il pod dice che è pronta: con la voce spenta
+    // (1/12/2026) l'app non la offre e non mostra errori.
+    final v = j['voce'];
+    voceDisponibile = v is Map && v['pronta'] == true;
     if (j['pronto'] == true) return idSeOk;
     if (j['acceso'] == false) throw 'Aehtra è spenta: accendi il pod su RunPod.';
     throw (j['errore'] as String?) ?? 'Aehtra si sta ancora caricando, riprova tra poco.';

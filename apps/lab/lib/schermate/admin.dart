@@ -35,6 +35,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   late final TabController _tab;
   Map<String, dynamic>? _dati;
   List<dynamic> _feedback = const [];
+  List<dynamic> _daApprovare = const [];
   String? _errore;
   bool _carico = true;
   bool _chiaro = false;
@@ -140,6 +141,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         _carico = false;
       });
       await _caricaFeedback(base, chiave);
+      await _caricaDaApprovare();
     } catch (_) {
       setState(() {
         _carico = false;
@@ -179,6 +181,58 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     } catch (_) {
       // Niente di grave: il resto del pannello resta comunque utilizzabile.
     }
+  }
+
+  /// Correzioni e conferme della chat in attesa di OK: diventano esempi di
+  /// addestramento solo se le approvi (scheda Addestramento).
+  Future<void> _caricaDaApprovare() async {
+    final j = await _getAdmin('/api/aehtra/feedback-da-approvare');
+    if (!mounted) return;
+    setState(() => _daApprovare = (j['eventi'] as List?) ?? const []);
+  }
+
+  Future<void> _valutaFeedback(Map e, String azione, {String? testo}) async {
+    final ok = await _postAdmin('/api/aehtra/feedback-approva', {
+      'id': e['id'],
+      'azione': azione,
+      if (testo != null) 'testo': testo,
+    });
+    if (ok) await _caricaDaApprovare();
+  }
+
+  Future<void> _modificaEApprova(Map e) async {
+    final c = TextEditingController(text: (e['risposta_giusta'] as String?)?.isNotEmpty == true ? e['risposta_giusta'] as String : (e['risposta'] as String? ?? ''));
+    final t = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Risposta giusta da insegnare'),
+        content: TextField(controller: c, maxLines: 6, minLines: 3),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annulla')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Approva')),
+        ],
+      ),
+    );
+    if (t != null && t.isNotEmpty) await _valutaFeedback(e, 'approva', testo: t);
+  }
+
+  Widget _daApprovareRiga(Map e) {
+    final conferma = e['tipo'] == 'conferma';
+    final giusta = (e['risposta_giusta'] as String?) ?? '';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(conferma ? 'Confermato 👍' : 'Corretto 👎', style: const TextStyle(fontSize: 11, color: kOro)),
+        Text('Domanda: ${e['domanda']}', style: const TextStyle(fontSize: 12)),
+        Text('Aehtra ha risposto: ${e['risposta']}', style: const TextStyle(fontSize: 12)),
+        if (giusta.isNotEmpty) Text('Risposta giusta: $giusta', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+        Row(children: [
+          TextButton(onPressed: () => _valutaFeedback(e, 'approva'), child: const Text('Approva', style: TextStyle(fontSize: 12))),
+          TextButton(onPressed: () => _modificaEApprova(e), child: const Text('Modifica', style: TextStyle(fontSize: 12))),
+          TextButton(onPressed: () => _valutaFeedback(e, 'scarta'), child: const Text('Scarta', style: TextStyle(fontSize: 12))),
+        ]),
+      ]),
+    );
   }
 
   /// POST generico verso una rotta admin (protetta dalla chiave), con il
@@ -1057,6 +1111,11 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
           child: const Text('Avvia riaddestramento ora', style: TextStyle(fontSize: 12)),
         ),
       ),
+      _titolo('Da approvare (${_daApprovare.length})'),
+      if (_daApprovare.isEmpty)
+        const Text('Nessuna correzione o conferma in attesa.', style: TextStyle(fontSize: 12))
+      else
+        for (final e in _daApprovare.whereType<Map>()) _daApprovareRiga(e),
       _titolo('Statistiche'),
       _riga('Lezioni totali', '${addestramento?['lezioniTotali'] ?? 0}'),
       _riga('Insegnate da Andrei', '${addestramento?['insegnateDaAndrei'] ?? 0}'),

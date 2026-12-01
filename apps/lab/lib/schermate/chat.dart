@@ -233,7 +233,7 @@ class _ChatPageState extends State<ChatPage> {
     _giu();
     // Parla solo se chi usa l'app l'ha chiesto: altoparlante acceso o
     // conversazione a voce in corso.
-    final parla = _voceAttiva || _conversazione;
+    final parla = (_voceAttiva || _conversazione) && a.modello.voceDisponibile;
     if (parla) await _lettore?.inizia();
     // Streaming: la bolla si riempie mentre Aehtra scrive, e la voce legge
     // ogni frase appena è conclusa.
@@ -263,9 +263,9 @@ class _ChatPageState extends State<ChatPage> {
     } else if (parla) {
       await _lettore?.ferma();
     }
-    if (errore != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Voce: $errore'), duration: const Duration(seconds: 4)));
-    }
+    // Errori della voce: nessun avviso (la voce può essere spenta sul pod);
+    // se riprova a parlare ci pensa il prossimo controllo di salute.
+    if (errore != null) a.modello.voceDisponibile = false;
     // Conversazione a voce: finito di parlare, torna ad ascoltare.
     if (_conversazione && mounted) {
       await Future<void>.delayed(const Duration(milliseconds: 350));
@@ -370,16 +370,18 @@ class _ChatPageState extends State<ChatPage> {
         ]),
         ),
         actions: [
-          IconButton(
-            icon: Icon(
-              (_lettore?.parlando ?? false)
-                  ? Icons.stop_circle_outlined
-                  : (_voceAttiva ? Icons.volume_up : Icons.volume_off),
-              color: kOro,
+          // L'altoparlante compare solo quando la voce del pod è pronta.
+          if (_aehtra?.modello.voceDisponibile ?? false)
+            IconButton(
+              icon: Icon(
+                (_lettore?.parlando ?? false)
+                    ? Icons.stop_circle_outlined
+                    : (_voceAttiva ? Icons.volume_up : Icons.volume_off),
+                color: kOro,
+              ),
+              tooltip: (_lettore?.parlando ?? false) ? 'Zittisci' : (_voceAttiva ? 'Voce attiva' : 'Voce spenta'),
+              onPressed: () => (_lettore?.parlando ?? false) ? _lettore?.ferma() : _cambiaVoce(),
             ),
-            tooltip: (_lettore?.parlando ?? false) ? 'Zittisci' : (_voceAttiva ? 'Voce attiva' : 'Voce spenta'),
-            onPressed: () => (_lettore?.parlando ?? false) ? _lettore?.ferma() : _cambiaVoce(),
-          ),
           IconButton(
             icon: Icon(
               (_aehtra?.modello.nomeUtente.isNotEmpty ?? false) ? Icons.person : Icons.person_outline,
