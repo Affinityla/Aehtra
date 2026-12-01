@@ -1,7 +1,7 @@
 name: aehtra
 description: Aehtra Lab — la chat per far crescere Aehtra, la IA di AFFINITY.
 publish_to: none
-version: 0.12.0+14
+version: 0.12.1+15
 environment:
   sdk: ">=3.0.0 <4.0.0"
 dependencies:
@@ -15,6 +15,7 @@ dependencies:
   url_launcher: ^6.3.0
   audioplayers: ^6.1.0
   speech_to_text: ^7.0.0
+  device_info_plus: ^11.1.0
   aehtra_core:
     path: ../../packages/aehtra_core
 dev_dependencies:

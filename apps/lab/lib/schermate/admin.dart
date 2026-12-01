@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import '../tema.dart';
 import 'personalita.dart';
+import '../servizi/dispositivo.dart';
 
 /// Pannello admin dell'app Aehtra Lab: visibile solo a chi ha la chiave admin
 /// in archivio (arriva da sola accedendo con Google col tuo account, vedi
@@ -123,7 +124,8 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     try {
       final base = widget.aehtra.modello.serverBase;
       final r = await _http
-          .get(Uri.parse('$base/api/aehtra/admin?k=${Uri.encodeComponent(chiave)}'))
+          .get(Uri.parse('$base/api/aehtra/admin?k=${Uri.encodeComponent(chiave)}'),
+              headers: {'x-aehtra-dispositivo': await Dispositivo.intestazione()})
           .timeout(const Duration(seconds: 20));
       final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
       if (r.statusCode != 200 || j['errore'] != null) {
@@ -703,15 +705,28 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         ]),
       );
 
-  Widget _accessoRiga(Map a) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(children: [
-          Icon(Icons.login, size: 13, color: _cTesto38),
-          const SizedBox(width: 6),
-          Expanded(child: Text((a['dispositivo'] as String?) ?? '?', style: TextStyle(color: _cTesto70, fontSize: 12))),
-          Text(_data(a['quando']), style: TextStyle(color: _cTesto38, fontSize: 11)),
-        ]),
-      );
+  Widget _accessoRiga(Map a) {
+    // dal 1/12/2026 il server registra anche luogo, rete e indirizzo IP
+    final dettagli = [
+      if ((a['luogo'] as String?)?.isNotEmpty ?? false) a['luogo'] as String,
+      if ((a['rete'] as String?)?.isNotEmpty ?? false) a['rete'] as String,
+      if ((a['ip'] as String?)?.isNotEmpty ?? false) 'IP ${a['ip']}',
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(padding: const EdgeInsets.only(top: 2), child: Icon(Icons.login, size: 13, color: _cTesto38)),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text((a['dispositivo'] as String?) ?? '?', style: TextStyle(color: _cTesto70, fontSize: 12)),
+            if (dettagli.isNotEmpty) SelectableText(dettagli, style: TextStyle(color: _cTesto38, fontSize: 11)),
+          ]),
+        ),
+        Text(_data(a['quando']), style: TextStyle(color: _cTesto38, fontSize: 11)),
+      ]),
+    );
+  }
 
   /// Registro di chi ha fatto cosa nel pannello (idea "registro di chi fa
   /// cosa"): utile soprattutto se in futuro ci sarà più di un admin.
