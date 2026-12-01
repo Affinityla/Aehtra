@@ -54,6 +54,9 @@ export default {
         req = new Request(req.url, { method: req.method, headers: req.headers, body: corpo });
       }
     }
+    if (u.pathname === "/api/aethra-interno/ombra-pod") {
+      return Response.json(await env.DATI.get(env.DATI.idFromName("aethra")).ombraPod());
+    }
     if (u.pathname === "/api/aethra-interno/gruppi") {
       return Response.json(await env.DATI.get(env.DATI.idFromName("aethra")).statoGruppi());
     }

@@ -3,12 +3,18 @@
 // le sue chiavi (ingresso «Verifica» del gioco) e da lì in poi si leggono e scrivono solo qui.
 import { DurableObject } from "cloudflare:workers";
 import { COPPIE_CALIBRA, RIPETUTE_CALIBRA } from "./calibra.js";
+import { leggiStoricoCosti, riconciliaPod, solaLettura } from "./pod.js";
 
 // Gruppi già spostati e le chiavi che si portano dietro (prefissi dell'archivio del gioco).
 export const GRUPPI = {
   base: {
     rotte: ["/api/aehtra/lotto-progresso", "/api/aehtra/lotto-stato", "/api/aehtra/personalita", "/api/aehtra/calibra"],
     prefissi: ["lottoProg", "lottoStato", "personalita", "cc:", "cs:", "cv:"],
+  },
+  // Pod e costi: per ora solo la copia, per la prova «in ombra» (nessuna rotta ancora spostata)
+  pod: {
+    rotte: [],
+    prefissi: ["storico", "tariffaOraria", "podurl", "podaggiornato", "podCambiatoQuando", "podSistematoQuando:", "ultimoUsoChat", "ultimoAvvioRichiesto", "tokenFcm"],
   },
 };
 export function gruppoDi(percorso) {
@@ -18,16 +24,28 @@ export function gruppoDi(percorso) {
 const J = (o, st = 200) => Response.json(o, { status: st });
 
 export class Dati extends DurableObject {
-  constructor(ctx, env) { super(ctx, env); this.copie = {}; }
+  constructor(ctx, env) { super(ctx, env); this.copie = {}; this.memoPod = {}; }
+
+  // Prova «in ombra» (1/12/2026): ricopia dal gioco i dati del pod e calcola costi e stato
+  // senza scrivere nulla e senza toccare RunPod, per confrontarli con quelli del gioco.
+  async ombraPod() {
+    const st = this.ctx.storage;
+    await this.assicura("pod", true);
+    const letto = await leggiStoricoCosti(st);
+    const cx = { st: solaLettura(st), env: this.env, memo: {}, scrivi: false };
+    const macchina = await riconciliaPod(cx, true);
+    return { costi: letto.costi, ultimeVoci: letto.storico.slice(0, 3), macchina, copia: (await st.get("gruppo:pod")) || null };
+  }
 
   // Copia (una volta sola) le chiavi del gruppo dal gioco. Restituisce lo stato del gruppo.
-  async assicura(nome) {
+  async assicura(nome, pulisci = false) {
     const st = this.ctx.storage, k = "gruppo:" + nome;
     const stato = await st.get(k);
-    if (stato && stato.attivo) return stato;
+    if (stato && stato.attivo && !pulisci) return stato;
     if (!this.copie[nome]) {
       this.copie[nome] = (async () => {
         const g = GRUPPI[nome], conti = {};
+        if (pulisci) for (const pref of g.prefissi) { const vecchie = [...(await st.list({ prefix: pref })).keys()]; for (let i = 0; i < vecchie.length; i += 100) await st.delete(vecchie.slice(i, i + 100)); }
         for (const pref of g.prefissi) {
           let dopo = null, n = 0;
           for (let giro = 0; giro < 500; giro++) {
