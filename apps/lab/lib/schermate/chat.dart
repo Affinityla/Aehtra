@@ -513,8 +513,7 @@ class _ChatPageState extends State<ChatPage> {
       if (x == null) return;
       final dati = await x.readAsBytes();
       if (!mounted) return;
-      setState(() => _fotoInAttesa = dati);
-      _avviso('Foto pronta: scrivi una domanda o invia così.');
+      setState(() => _fotoInAttesa = dati); // si vede l'anteprima: nessun avviso in basso
     } catch (_) {
       _avviso('Non riesco ad aprire le foto: controlla i permessi dell\'app.');
     }
@@ -583,8 +582,7 @@ class _ChatPageState extends State<ChatPage> {
         onSelected: (v) async {
           await _aehtra?.archivio.scrivi('ricerca-web', v ? '1' : '0');
           if (!mounted) return;
-          setState(() {});
-          _avviso(v ? 'Ricerca web attiva' : 'Ricerca web disattivata');
+          setState(() {}); // l'icona del globo cambia: nessun avviso in basso
         },
         itemBuilder: (_) => [
           CheckedPopupMenuItem(value: true, checked: _ricercaWeb, child: const Text('Ricerca web attiva')),
