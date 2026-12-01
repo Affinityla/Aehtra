@@ -27,6 +27,11 @@ Variabili (impostale in RunPod → Edit Pod → Environment Variables):
   INTERVALLO_ORE     ogni quante ore ripetere il ciclo di controllo/riaddestramento (default 2)
 """
 import datetime
+import os
+# 1/12/2026: niente kernel scaricati dall'hub (chiedono un triton più nuovo di quello di torch);
+# vale anche per i processi figli (addestramento, valutazione, server).
+os.environ.setdefault("USE_HUB_KERNELS", "0")
+os.environ.setdefault("DISABLE_KERNEL_MAPPING", "1")
 import json, os, re, shutil, subprocess, sys, time, urllib.request, urllib.error, urllib.parse
 
 SERVER = os.environ.get("AFFINITY_URL", "https://aehtra.giveme1m.it")

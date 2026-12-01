@@ -4,6 +4,11 @@ Uso: aehtra_valuta.py prova.jsonl esito.json  — chiede al server locale di
 indovinare la parola dai 5 indizi e conta le risposte giuste per lingua; in
 più salva tre risposte di chat libera in italiano, da rileggere a mano."""
 import json, re, sys, unicodedata, urllib.request
+import os
+# 1/12/2026: niente kernel scaricati dall'hub (chiedono un triton più nuovo di quello di torch);
+# vale anche per i processi figli (addestramento, valutazione, server).
+os.environ.setdefault("USE_HUB_KERNELS", "0")
+os.environ.setdefault("DISABLE_KERNEL_MAPPING", "1")
 
 def norm(s):
     s = unicodedata.normalize("NFD", str(s).lower().replace("ß", "ss"))

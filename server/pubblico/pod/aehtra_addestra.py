@@ -13,6 +13,11 @@ usa il suo tokenizer. I moduli LoRA sono solo quelli del modello di lingua
 (niente parte visiva), con i nomi che anche vLLM sa caricare.
 """
 import json, math, os, random, subprocess, sys, time
+import os
+# 1/12/2026: niente kernel scaricati dall'hub (chiedono un triton più nuovo di quello di torch);
+# vale anche per i processi figli (addestramento, valutazione, server).
+os.environ.setdefault("USE_HUB_KERNELS", "0")
+os.environ.setdefault("DISABLE_KERNEL_MAPPING", "1")
 
 try:
     import torch
