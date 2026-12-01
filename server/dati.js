@@ -84,6 +84,16 @@ export class Dati extends DurableObject {
         const url = await podUrlAggiornato(cx);
         return J({ url, aggiornato: (await st.get("podaggiornato")) || null });
       }
+      case "/api/aehtra/pod-preferito": {
+        if (metodo === "POST") {
+          const j = json(); if (!j) return new Response("json", { status: 400 });
+          const id = String(j.id || "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 40);
+          if (!id) return new Response("id", { status: 400 });
+          await st.put("podPreferito", id);
+          return J({ ok: true, id });
+        }
+        return J({ id: (await st.get("podPreferito")) || null });
+      }
       case "/api/aehtra/podurl-attuale": return J({ url: await podUrlAggiornato(cx) });
       case "/api/aehtra/usato": await st.put("ultimoUsoChat", Date.now()); return J({ ok: true });
       case "/api/aehtra/ultimo-avvio":

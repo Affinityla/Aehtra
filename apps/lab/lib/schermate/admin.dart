@@ -1197,13 +1197,65 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
 
   /// Una riga della lista «I tuoi pod»: pallino verde se acceso, rosso se
   /// spento; GPU, VRAM e RAM sotto il nome.
+  /// Tocca un pod per sceglierlo: da quel momento Aethra usa lui (le prossime accensioni partono da lui).
+  Future<void> _scegliPod(Map<String, dynamic> p) async {
+    final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
+    if (chiave.isEmpty || p['inUso'] == true) return;
+    final conferma = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kCarta,
+        title: const Text('Usare questo pod?', style: TextStyle(color: kOro)),
+        content: Text(
+          '«${p['nome']}» diventa il pod di Aethra: alle prossime accensioni parte per primo. '
+          'Un pod già acceso non viene spento.',
+          style: const TextStyle(color: Colors.white70, fontSize: 13),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Usa questo', style: TextStyle(color: kOro))),
+        ],
+      ),
+    );
+    if (conferma != true || !mounted) return;
+    String messaggio;
+    try {
+      final base = widget.aehtra.modello.serverBase;
+      final chi = Uri.encodeComponent(widget.aehtra.modello.nomeUtente);
+      final r = await _http
+          .post(Uri.parse('$base/api/aehtra/pod-scegli?k=${Uri.encodeComponent(chiave)}&chi=$chi&id=${Uri.encodeComponent('${p['id']}')}'))
+          .timeout(const Duration(seconds: 20));
+      Map<String, dynamic> j;
+      try {
+        j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+      } catch (_) {
+        j = {'errore': 'Il server risponde con errore ${r.statusCode}.'};
+      }
+      if (r.statusCode == 200 && j['ok'] == true) {
+        final altro = j['altroAcceso'] as String?;
+        messaggio = altro != null
+            ? 'Scelto «${p['nome']}». Ora è acceso «$altro»: il cambio avviene alla prossima accensione.'
+            : 'Scelto «${p['nome']}».';
+      } else {
+        messaggio = (j['errore'] as String?) ?? 'Non riuscito (errore ${r.statusCode}).';
+      }
+    } catch (_) {
+      messaggio = 'Server non raggiungibile.';
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(messaggio)));
+    await _caricaPod();
+  }
+
   Widget _podRiga(Map<String, dynamic> p) {
     final acceso = p['acceso'] == true;
     final disponibile = p['disponibile'] == true;
     final inUso = p['inUso'] == true;
     final gpu = (p['gpu'] as String?) ?? 'GPU non assegnata';
     final costo = (p['costo'] as num?)?.toDouble();
-    return Container(
+    return GestureDetector(
+      onTap: disponibile ? () => _scegliPod(p) : null,
+      child: Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
@@ -1235,7 +1287,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
           if (!disponibile) Text('Senza GPU', style: TextStyle(color: _cTesto38, fontSize: 11)),
         ]),
       ]),
-    );
+    ));
   }
 
   Widget _tabPod(Map<String, dynamic> d) {
@@ -1305,7 +1357,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         Text('Nessun pod sull\'account RunPod.', style: TextStyle(color: _cTesto60, fontSize: 13))
       else if (elenco != null) ...[
         for (final p in elenco) _podRiga(p),
-        Text('I disponibili (con una GPU assegnata) sono in cima. «Accendi» sceglie da solo il più veloce.',
+        Text('I disponibili (con una GPU assegnata) sono in cima. Tocca un pod per usarlo per Aethra: «Accendi» parte da quello.',
             style: TextStyle(color: _cTesto38, fontSize: 11)),
       ],
 
