@@ -355,107 +355,116 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  /// True solo per Andrei: la chiave admin arriva soltanto accedendo con
+  /// l'account Google sascau1607@gmail.com (vedi account.dart). A chiunque
+  /// altro pannello admin, accensione del pod e comandi rapidi non compaiono.
+  bool get _admin => (_aehtra?.archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty;
+
+  Color get _coloreStato {
+    final s = _statoModello ?? '';
+    if (s == 'Accesa') return const Color(0xFF4ADE80);
+    if (s.startsWith('Spenta')) return Colors.white38;
+    if (s.startsWith('Mi collego')) return kOro;
+    return Colors.orangeAccent;
+  }
+
   @override
   Widget build(BuildContext context) {
     final m = _aehtra?.memoria;
     return Scaffold(
+      backgroundColor: kSfondo,
       appBar: AppBar(
-        backgroundColor: const Color(0xE01A1540),
-        leadingWidth: 56,
-        leading: const Padding(
-          padding: EdgeInsets.only(left: 12),
-          child: CircleAvatar(radius: 20, backgroundImage: AssetImage(kImgAehtraViso)),
-        ),
+        backgroundColor: kSfondo,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        titleSpacing: 18,
         title: GestureDetector(
-          onTap: _apriCollegamento,
+          // Il collegamento manuale al modello è roba da admin.
+          onTap: _admin ? _apriCollegamento : null,
           behavior: HitTestBehavior.opaque,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Aethra', style: TextStyle(color: kOro, fontWeight: FontWeight.w700)),
-          Text(
-            m == null
-                ? 'Mi preparo…'
-                : '${_statoModello ?? ''} · ${m.quante} ricordi${_aggiornati > 0 ? ' · $_aggiornati file aggiornati' : ''}',
-            style: const TextStyle(fontSize: 12, color: Colors.white60),
-          ),
-        ]),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Text('Aethra', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w600)),
+            const SizedBox(width: 8),
+            Container(width: 7, height: 7, decoration: BoxDecoration(color: _coloreStato, shape: BoxShape.circle)),
+            if (_admin && m != null) ...[
+              const SizedBox(width: 8),
+              Text('${_statoModello ?? ''}${_aggiornati > 0 ? ' · $_aggiornati file aggiornati' : ''}',
+                  style: const TextStyle(fontSize: 12, color: Colors.white54)),
+            ],
+          ]),
         ),
         actions: [
-          // L'altoparlante compare solo quando la voce del pod è pronta.
-          if (_aehtra?.modello.voceDisponibile ?? false)
+          if ((_lettore?.parlando ?? false))
             IconButton(
-              icon: Icon(
-                (_lettore?.parlando ?? false)
-                    ? Icons.stop_circle_outlined
-                    : (_voceAttiva ? Icons.volume_up : Icons.volume_off),
-                color: kOro,
-              ),
-              tooltip: (_lettore?.parlando ?? false) ? 'Zittisci' : (_voceAttiva ? 'Voce attiva' : 'Voce spenta'),
-              onPressed: () => (_lettore?.parlando ?? false) ? _lettore?.ferma() : _cambiaVoce(),
+              icon: const Icon(Icons.stop_circle_outlined, color: Colors.white70),
+              tooltip: 'Zittisci',
+              onPressed: () => _lettore?.ferma(),
             ),
-          IconButton(
-            icon: Icon(
-              (_aehtra?.modello.nomeUtente.isNotEmpty ?? false) ? Icons.person : Icons.person_outline,
-              color: kOro,
-            ),
-            tooltip: 'Chi sei',
-            onPressed: _apriAccount,
-          ),
-          // Pod e Admin compaiono solo a chi ha la chiave admin in archivio:
-          // arriva da sola accedendo con Google con l'account di Andrei
-          // (vedi account.dart). A chiunque altro questi due pulsanti non
-          // devono nemmeno comparire, non solo essere inutilizzabili.
-          if ((_aehtra?.archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty) ...[
+          if (_admin)
             IconButton(
-              icon: const Icon(Icons.power_settings_new, color: kOro),
+              icon: const Icon(Icons.power_settings_new, color: Colors.white70),
               tooltip: 'Pod',
               onPressed: _apriPod,
             ),
-            IconButton(
-              icon: const Icon(Icons.admin_panel_settings, color: kOro),
-              tooltip: 'Admin',
-              onPressed: _apriAdmin,
-            ),
-          ],
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_horiz, color: Colors.white70),
+            color: kBarra,
+            onSelected: (v) {
+              if (v == 'account') _apriAccount();
+              if (v == 'voce') _cambiaVoce();
+              if (v == 'admin') _apriAdmin();
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: 'account',
+                child: Text((_aehtra?.modello.nomeUtente.isNotEmpty ?? false) ? 'Account · ${_aehtra!.modello.nomeUtente}' : 'Accedi'),
+              ),
+              if (_aehtra?.modello.voceDisponibile ?? false)
+                PopupMenuItem(value: 'voce', child: Text(_voceAttiva ? 'Disattiva la voce' : 'Attiva la voce')),
+              if (_admin) const PopupMenuItem(value: 'admin', child: Text('Pannello admin')),
+            ],
+          ),
         ],
       ),
-      body: Container(
-        decoration: const BoxDecoration(
-          image: DecorationImage(image: AssetImage(kImgSfondo), fit: BoxFit.cover, opacity: 0.55),
-        ),
-        child: SafeArea(
+      // SafeArea solo in alto: la barra di scrittura gestisce da sola il bordo
+      // basso (colore pieno fino in fondo, niente striscia di sfondo sotto).
+      body: SafeArea(
+        bottom: false,
         child: Column(children: [
           if (_aehtra != null) _SondaggioBanner(aehtra: _aehtra!),
           Expanded(
-            // Lista «pigra» (disegna solo le bolle visibili) dentro un confine
-            // di ridisegno: lo sfondo non si ridipinge a ogni parola nuova.
             child: RepaintBoundary(
               child: ListView.builder(
                 controller: _scroll,
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.fromLTRB(18, 8, 18, 8),
                 itemCount: _msgs.length + (_mostraSug ? 1 : 0),
                 itemBuilder: (context, i) {
                   if (i < _msgs.length) {
                     final x = _msgs[i];
                     return Bolla(x, onTieniPremuto: x.domanda == null ? null : () => _valuta(x));
                   }
-                  return Wrap(spacing: 8, runSpacing: 8, children: [
-                    for (final s in _sug)
-                      ActionChip(
-                        label: Text(s),
-                        backgroundColor: kCarta,
-                        side: const BorderSide(color: kViola),
-                        onPressed: () => _invia(s),
-                      ),
-                  ]);
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Wrap(spacing: 8, runSpacing: 8, children: [
+                      for (final s in _sug)
+                        ActionChip(
+                          label: Text(s, style: const TextStyle(fontSize: 13.5, color: Colors.white70)),
+                          backgroundColor: Colors.transparent,
+                          side: const BorderSide(color: Color(0x2EFFFFFF)),
+                          shape: const StadiumBorder(),
+                          onPressed: () => _invia(s),
+                        ),
+                    ]),
+                  );
                 },
               ),
             ),
           ),
-          if ((_aehtra?.archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty) _pulsantiAdmin(),
+          if (_admin) _pulsantiAdmin(),
           if (_fotoInAttesa != null) _anteprimaFoto(),
           _barraScrittura(),
         ]),
-        ),
       ),
     );
   }
@@ -472,7 +481,7 @@ class _ChatPageState extends State<ChatPage> {
   ];
 
   Widget _pulsantiAdmin() => Container(
-        color: const Color(0xF20E0A20),
+        color: kSfondo,
         height: 44,
         child: ListView(
           scrollDirection: Axis.horizontal,
@@ -482,9 +491,9 @@ class _ChatPageState extends State<ChatPage> {
               Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: ActionChip(
-                  label: Text(etichetta, style: const TextStyle(fontSize: 12, color: kOro)),
-                  backgroundColor: kBarra,
-                  side: const BorderSide(color: Color(0x33E9C88D)),
+                  label: Text(etichetta, style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                  backgroundColor: Colors.transparent,
+                  side: const BorderSide(color: Color(0x2EFFFFFF)),
                   visualDensity: VisualDensity.compact,
                   onPressed: _occupata ? null : () => _invia(testo),
                 ),
@@ -496,14 +505,25 @@ class _ChatPageState extends State<ChatPage> {
   // Tasto 📎 (1/12/2026): foto (fotocamera o galleria) o file da far leggere ad Aehtra.
   Widget _menuAllega() => PopupMenuButton<String>(
         tooltip: 'Allega',
-        icon: Icon(Icons.attach_file, color: _fotoInAttesa != null ? kOro : Colors.white70),
+        icon: Icon(Icons.add, color: _fotoInAttesa != null ? kOro : Colors.white70),
         color: kBarra,
         enabled: !_occupata,
-        onSelected: (v) => v == 'file' ? _scegliFile() : _scegliFoto(v == 'fotocamera' ? ImageSource.camera : ImageSource.gallery),
-        itemBuilder: (_) => const [
-          PopupMenuItem(value: 'fotocamera', child: Text('Scatta una foto')),
-          PopupMenuItem(value: 'galleria', child: Text('Foto dalla galleria')),
-          PopupMenuItem(value: 'file', child: Text('File (PDF, Word, Excel, CSV, testo)')),
+        onSelected: (v) async {
+          if (v == 'web') {
+            await _aehtra?.archivio.scrivi('ricerca-web', _ricercaWeb ? '0' : '1');
+            if (mounted) setState(() {});
+          } else if (v == 'file') {
+            _scegliFile();
+          } else {
+            _scegliFoto(v == 'fotocamera' ? ImageSource.camera : ImageSource.gallery);
+          }
+        },
+        itemBuilder: (_) => [
+          const PopupMenuItem(value: 'fotocamera', child: Text('Scatta una foto')),
+          const PopupMenuItem(value: 'galleria', child: Text('Foto dalla galleria')),
+          const PopupMenuItem(value: 'file', child: Text('File (PDF, Word, Excel, CSV, testo)')),
+          const PopupMenuDivider(),
+          CheckedPopupMenuItem(value: 'web', checked: _ricercaWeb, child: const Text('Ricerca web')),
         ],
       );
 
@@ -556,8 +576,8 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Widget _anteprimaFoto() => Container(
-        color: const Color(0xF20E0A20),
-        padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+        color: kSfondo,
+        padding: const EdgeInsets.fromLTRB(18, 6, 12, 0),
         alignment: Alignment.centerLeft,
         child: Stack(children: [
           ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.memory(_fotoInAttesa!, height: 70, cacheHeight: 140)),
@@ -574,66 +594,61 @@ class _ChatPageState extends State<ChatPage> {
 
   bool get _ricercaWeb => (_aehtra?.archivio.leggi('ricerca-web') ?? '1') != '0';
 
-  // Menu a tendina accanto alla casella: ricerca web attiva o disattiva.
-  Widget _menuRicerca() => PopupMenuButton<bool>(
-        tooltip: 'Ricerca web',
-        icon: Icon(_ricercaWeb ? Icons.travel_explore : Icons.public_off, color: _ricercaWeb ? kOro : Colors.white38),
-        color: kBarra,
-        onSelected: (v) async {
-          await _aehtra?.archivio.scrivi('ricerca-web', v ? '1' : '0');
-          if (!mounted) return;
-          setState(() {}); // l'icona del globo cambia: nessun avviso in basso
-        },
-        itemBuilder: (_) => [
-          CheckedPopupMenuItem(value: true, checked: _ricercaWeb, child: const Text('Ricerca web attiva')),
-          CheckedPopupMenuItem(value: false, checked: !_ricercaWeb, child: const Text('Ricerca web disattivata')),
-        ],
-      );
-
   Widget _barraScrittura() => Container(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-        decoration: const BoxDecoration(
-          color: Color(0xF20E0A20),
-          border: Border(top: BorderSide(color: Color(0x22FFFFFF))),
+        color: kSfondo,
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+            child: Container(
+              decoration: BoxDecoration(color: kBarra, borderRadius: BorderRadius.circular(26)),
+              padding: const EdgeInsets.fromLTRB(2, 2, 6, 2),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                _menuAllega(),
+                Expanded(
+                  child: TextField(
+                    controller: _ctl,
+                    minLines: 1,
+                    maxLines: 5,
+                    textInputAction: TextInputAction.newline,
+                    keyboardType: TextInputType.multiline,
+                    textCapitalization: TextCapitalization.sentences,
+                    style: const TextStyle(fontSize: 16),
+                    decoration: InputDecoration(
+                      hintText: _ascolto ? 'Ti ascolto…' : (_conversazione ? 'Conversazione a voce…' : 'Scrivi ad Aethra'),
+                      hintStyle: const TextStyle(color: Colors.white38),
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 13),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  icon: Icon(_conversazione ? Icons.mic : Icons.mic_none,
+                      color: _conversazione ? (_ascolto ? Colors.redAccent : const Color(0xFFFF8A9A)) : Colors.white70),
+                  tooltip: _conversazione ? 'Conversazione a voce attiva: tocca per terminare' : 'Parla con Aethra',
+                  onPressed: _microfono,
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4, left: 2),
+                  child: SizedBox(
+                    width: 38,
+                    height: 38,
+                    child: IconButton.filled(
+                      padding: EdgeInsets.zero,
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        disabledBackgroundColor: const Color(0x33FFFFFF),
+                      ),
+                      icon: const Icon(Icons.arrow_upward_rounded, size: 22, color: Color(0xFF121216)),
+                      onPressed: _occupata ? null : () => _invia(),
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+          ),
         ),
-        child: Row(children: [
-          _menuAllega(),
-          _menuRicerca(),
-          Expanded(
-            child: TextField(
-              controller: _ctl,
-              textInputAction: TextInputAction.send,
-              onSubmitted: (_) => _invia(),
-              decoration: InputDecoration(
-                hintText: _ascolto ? 'Ti ascolto…' : (_conversazione ? 'Conversazione a voce…' : 'Scrivi ad Aethra…'),
-                filled: true,
-                fillColor: kBarra,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(99), borderSide: BorderSide.none),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          CircleAvatar(
-            radius: 23,
-            backgroundColor: _conversazione ? (_ascolto ? Colors.redAccent : const Color(0xFF8A2A3A)) : kBarra,
-            child: IconButton(
-              icon: Icon(_conversazione ? Icons.mic : Icons.mic_none, color: _conversazione ? Colors.white : kOro),
-              tooltip: _conversazione ? 'Conversazione a voce attiva: tocca per terminare' : 'Parla con Aethra',
-              onPressed: _microfono,
-            ),
-          ),
-          const SizedBox(width: 8),
-          CircleAvatar(
-            radius: 23,
-            backgroundColor: kOro,
-            child: IconButton(
-              icon: const Icon(Icons.send_rounded, color: Color(0xFF10091F)),
-              onPressed: _occupata ? null : () => _invia(),
-            ),
-          ),
-        ]),
       );
 }
 

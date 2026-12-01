@@ -33,52 +33,50 @@ class Bolla extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final x = msg;
-    final bolla = Container(
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * .78),
-        decoration: BoxDecoration(
-          color: x.io ? kMiaBolla : kCarta.withValues(alpha: 0.92),
-          borderRadius: BorderRadius.circular(18),
-          border: x.io ? null : Border.all(color: const Color(0x33FFFFFF)),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (x.foto != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              // Tocca la foto per vederla a tutto schermo e ingrandirla.
-              child: GestureDetector(
-                onTap: () => apriFoto(context, x.foto!),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Image.memory(x.foto!, width: 200, fit: BoxFit.cover, cacheWidth: 400),
-                ),
-              ),
+    final contenuto = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (x.foto != null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          // Tocca la foto per vederla a tutto schermo e ingrandirla.
+          child: GestureDetector(
+            onTap: () => apriFoto(context, x.foto!),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Image.memory(x.foto!, width: 200, fit: BoxFit.cover, cacheWidth: 400),
             ),
-          if (x.nota != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Text(x.nota!, style: const TextStyle(fontSize: 11.5, color: kOro)),
-            ),
-          Text(x.testo,
-              style: TextStyle(
-                  fontSize: 15,
-                  height: 1.35,
-                  fontStyle: x.pensa ? FontStyle.italic : FontStyle.normal,
-                  color: x.pensa ? Colors.white60 : Colors.white)),
-        ]),
-      );
-    if (x.io) return Align(alignment: Alignment.centerRight, child: bolla);
-    return Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-      Padding(
-        padding: const EdgeInsets.only(right: 6, bottom: 6),
-        child: CircleAvatar(
-          radius: 14,
-          backgroundImage: AssetImage(x.pensa ? kImgPersonaggio('aehtra', 'parla') : kImgAehtraViso),
+          ),
         ),
-      ),
-      Flexible(child: GestureDetector(onLongPress: onTieniPremuto, child: bolla)),
+      if (x.nota != null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Text(x.nota!, style: const TextStyle(fontSize: 12, color: Colors.white54)),
+        ),
+      Text(x.testo,
+          style: TextStyle(
+              fontSize: 16,
+              height: 1.45,
+              fontStyle: x.pensa ? FontStyle.italic : FontStyle.normal,
+              color: x.pensa ? Colors.white54 : Colors.white.withValues(alpha: 0.93))),
     ]);
+    // Stile minimale: i tuoi messaggi in una bolla discreta a destra, le
+    // risposte di Aethra come semplice testo a tutta larghezza.
+    if (x.io) {
+      return Align(
+        alignment: Alignment.centerRight,
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * .8),
+          decoration: BoxDecoration(color: kMiaBolla, borderRadius: BorderRadius.circular(20)),
+          child: contenuto,
+        ),
+      );
+    }
+    return GestureDetector(
+      onLongPress: onTieniPremuto,
+      behavior: HitTestBehavior.opaque,
+      child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: contenuto),
+    );
   }
 }
 

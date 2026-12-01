@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 
 /// Colori e tema di Aehtra, in un solo posto.
-const kSfondo = Color(0xFF0D1020);
-const kCarta = Color(0xFF161233);
-const kBarra = Color(0xFF1A1540);
+const kSfondo = Color(0xFF121216);
+const kCarta = Color(0xFF1B1B22);
+const kBarra = Color(0xFF23232C);
 const kViola = Color(0xFF9B7BFF);
 const kOro = Color(0xFFE9CF93);
-const kMiaBolla = Color(0xFF3B2F86);
+const kMiaBolla = Color(0xFF2A2A34);
 
 final temaAehtra = ThemeData(
   brightness: Brightness.dark,

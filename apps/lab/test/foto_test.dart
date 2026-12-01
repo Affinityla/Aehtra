@@ -95,8 +95,9 @@ void main() {
     await tester.tapAt(const Offset(200, 100));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Aethra').first);
+    // Il collegamento manuale è solo per l'admin: qui si mostra il menu «⋯».
+    await tester.tap(find.byIcon(Icons.more_horiz));
     await tester.pumpAndSettle();
-    await foto('4_collegamento');
+    await foto('4_menu');
   });
 }

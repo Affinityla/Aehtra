@@ -60,6 +60,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
 
   Timer? _aggiorna;
   bool? _pausaEnigmi;
+  bool _riavviando = false;
 
   Future<void> _leggiPausaEnigmi() async {
     try {
@@ -447,6 +448,69 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     if (corpo != null) await _azioneChiave(corpo);
   }
 
+  /// "Reset del pod": riavvia la macchina senza spegnerla e riaccenderla a
+  /// mano. Chiede conferma; se sul pod è in corso un addestramento il server
+  /// rifiuta e l'app chiede una seconda conferma prima di forzare.
+  Future<void> _riavviaPod({bool forza = false}) async {
+    final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
+    if (chiave.isEmpty) return;
+    final conferma = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kCarta,
+        title: Text(forza ? 'Riavviare comunque?' : 'Resettare il pod?', style: const TextStyle(color: kOro)),
+        content: Text(
+          forza
+              ? 'È in corso un addestramento: riavviando adesso si interrompe a metà e va rifatto.'
+              : 'Il pod si riavvia senza spegnersi: Aethra resta offline per qualche minuto. '
+                  'Se in quel momento sta addestrando, l\'addestramento si interrompe. '
+                  'I file che stanno solo sul disco del pod possono andare persi; '
+                  'adattatore e file dell\'app sono al sicuro sul server.',
+          style: const TextStyle(color: Colors.white70, fontSize: 13),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(forza ? 'Riavvia comunque' : 'Resetta', style: const TextStyle(color: Colors.redAccent))),
+        ],
+      ),
+    );
+    if (conferma != true || !mounted) return;
+    setState(() => _riavviando = true);
+    String messaggio;
+    var daForzare = false;
+    try {
+      final base = widget.aehtra.modello.serverBase;
+      final chi = Uri.encodeComponent(widget.aehtra.modello.nomeUtente);
+      final r = await _http
+          .post(Uri.parse('$base/api/aehtra/pod-riavvia?k=${Uri.encodeComponent(chiave)}&chi=$chi${forza ? '&forza=1' : ''}'))
+          .timeout(const Duration(seconds: 20));
+      Map<String, dynamic> j;
+      try {
+        j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+      } catch (_) {
+        j = {'errore': 'Il server risponde con errore ${r.statusCode}.'};
+      }
+      if (r.statusCode == 200 && j['ok'] == true) {
+        messaggio = 'Reset in corso: Aethra torna tra qualche minuto.';
+      } else {
+        daForzare = j['addestramento'] == true;
+        messaggio = (j['errore'] as String?) ?? 'Non riuscito (errore ${r.statusCode}).';
+      }
+    } catch (_) {
+      messaggio = 'Server non raggiungibile.';
+    }
+    if (!mounted) return;
+    setState(() => _riavviando = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(messaggio)));
+    if (daForzare) {
+      await _riavviaPod(forza: true);
+      return;
+    }
+    Future.delayed(const Duration(seconds: 4), () {
+      if (mounted) _carica(silenzioso: true);
+    });
+  }
+
   /// "Revoca remota della chiave admin": blocca il pannello admin e
   /// l'accensione/spegnimento del pod (su questo e ogni altro telefono)
   /// finché non si accede di nuovo con Google — utile se il telefono con la
@@ -777,14 +841,16 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
 
   Widget _storicoRiga(Map s) {
     final accensione = s['tipo'] == 'accensione';
+    final riavvio = s['tipo'] == 'riavvio';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(children: [
-        Icon(accensione ? Icons.power_settings_new : Icons.power_off, size: 14, color: accensione ? Colors.greenAccent : _cTesto38),
+        Icon(riavvio ? Icons.restart_alt : (accensione ? Icons.power_settings_new : Icons.power_off),
+            size: 14, color: riavvio ? kOro : (accensione ? Colors.greenAccent : _cTesto38)),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
-            '${accensione ? "Accensione" : "Spegnimento"} · ${(s['motivo'] as String?) ?? ""}',
+            '${riavvio ? "Reset" : (accensione ? "Accensione" : "Spegnimento")} · ${(s['motivo'] as String?) ?? ""}',
             style: TextStyle(color: _cTesto70, fontSize: 12),
           ),
         ),
@@ -1052,6 +1118,18 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         ),
       _riga('Ultimo uso in chat', _data(pod?['ultimoUsoChat'])),
       _riga('Ultimo avvio richiesto', _data(pod?['ultimoAvvioRichiesto'])),
+      if (macchina?['stato'] == 'RUNNING')
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: _riavviando ? null : _riavviaPod,
+              icon: const Icon(Icons.restart_alt, size: 18, color: kOro),
+              label: Text(_riavviando ? 'Reset in corso…' : 'Reset del pod (riavvia)', style: const TextStyle(fontSize: 13, color: kOro)),
+            ),
+          ),
+        ),
       if (accesoDa != null && accesoDa.inHours >= 3)
         Padding(
           padding: const EdgeInsets.only(top: 4),

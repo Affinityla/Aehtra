@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/material.dart';
@@ -33,8 +32,6 @@ class _PodState extends State<_Pod> {
   String? _statoGrezzo;
   String? _errore;
   bool _occupato = false;
-  bool _mostraChiave = false;
-  Timer? _debounce;
 
   @override
   void initState() {
@@ -44,15 +41,9 @@ class _PodState extends State<_Pod> {
 
   @override
   void dispose() {
-    _debounce?.cancel();
     _chiave.dispose();
     _http.close();
     super.dispose();
-  }
-
-  void _chiaveCambiata(String _) {
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 500), _leggiStato);
   }
 
   Future<Map<String, dynamic>?> _chiamata(Uri uri, {bool post = false}) async {
@@ -181,24 +172,12 @@ class _PodState extends State<_Pod> {
           const Text('Accendi o spegni la macchina che ospita Aethra, senza passare dal sito di RunPod.',
               style: TextStyle(color: Colors.white60, fontSize: 13)),
           const SizedBox(height: 14),
-          TextField(
-            controller: _chiave,
-            obscureText: !_mostraChiave,
-            autocorrect: false,
-            enableSuggestions: false,
-            onChanged: _chiaveCambiata,
-            onSubmitted: (_) => _leggiStato(),
-            decoration: InputDecoration(
-              labelText: 'Chiave admin',
-              filled: true,
-              fillColor: kBarra,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-              suffixIcon: IconButton(
-                icon: Icon(_mostraChiave ? Icons.visibility_off : Icons.visibility, color: Colors.white60),
-                onPressed: () => setState(() => _mostraChiave = !_mostraChiave),
-              ),
+          if (_chiave.text.trim().isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: Text('Manca la chiave: accedi con l\'account Google dell\'admin (menu ⋯ → Account).',
+                  style: TextStyle(color: Colors.orangeAccent, fontSize: 12)),
             ),
-          ),
           const SizedBox(height: 10),
           Theme(
             data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
