@@ -185,6 +185,20 @@ class Modello {
   /// collegamento automatico invece di restare bloccati su un indirizzo
   /// vecchio o scritto per errore (per esempio il link della dashboard di
   /// RunPod invece di quello del pod).
+  /// Piano d'abbonamento di chi scrive: piano, limiti, uso di oggi, listino e
+  /// se è l'admin (vedi /api/aehtra/piano). null se il server non risponde.
+  Future<Map<String, dynamic>?> piano() async {
+    try {
+      final r = await _http
+          .get(Uri.parse('$serverBase/api/aehtra/piano'), headers: _intestazioniAutomatiche)
+          .timeout(const Duration(seconds: 15));
+      if (r.statusCode != 200) return null;
+      return jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<String> prova() async {
     if (manuale) {
       try {

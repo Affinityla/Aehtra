@@ -511,6 +511,94 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     });
   }
 
+  /// Assegna un piano (Gratis/Plus/Pro) a un account, per nome o email, per
+  /// N giorni (0 = senza scadenza). Finché i pagamenti non sono nell'app, è
+  /// così che si attiva un abbonamento.
+  Future<void> _assegnaPiano() async {
+    final chi = TextEditingController();
+    final giorni = TextEditingController(text: '30');
+    var piano = 'plus';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, aggiorna) => AlertDialog(
+          backgroundColor: kCarta,
+          title: const Text('Assegna un piano', style: TextStyle(color: kOro)),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: chi, decoration: const InputDecoration(labelText: 'Nome o email dell\'account')),
+            const SizedBox(height: 8),
+            DropdownButton<String>(
+              value: piano,
+              isExpanded: true,
+              dropdownColor: kBarra,
+              items: const [
+                DropdownMenuItem(value: 'gratis', child: Text('Gratis (toglie l\'abbonamento)')),
+                DropdownMenuItem(value: 'plus', child: Text('Plus · 4,99 €/mese')),
+                DropdownMenuItem(value: 'pro', child: Text('Pro · 11,99 €/mese')),
+              ],
+              onChanged: (v) => aggiorna(() => piano = v ?? piano),
+            ),
+            TextField(
+              controller: giorni,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Giorni (0 = senza scadenza)'),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Assegna')),
+          ],
+        ),
+      ),
+    );
+    final corpo = {'chi': chi.text.trim(), 'piano': piano, 'giorni': int.tryParse(giorni.text.trim()) ?? 0};
+    chi.dispose();
+    giorni.dispose();
+    if (ok != true || !mounted) return;
+    String esito;
+    try {
+      final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
+      final r = await _http
+          .post(
+            Uri.parse('${widget.aehtra.modello.serverBase}/api/aehtra/piano-imposta?k=${Uri.encodeComponent(chiave)}&chi=${Uri.encodeComponent(widget.aehtra.modello.nomeUtente)}'),
+            headers: const {'content-type': 'application/json'},
+            body: jsonEncode(corpo),
+          )
+          .timeout(const Duration(seconds: 15));
+      final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+      esito = j['ok'] == true ? 'Fatto: ${j['nome']} ora ha il piano ${j['piano']}.' : (j['errore'] as String?) ?? 'Errore ${r.statusCode}.';
+    } catch (_) {
+      esito = 'Non riuscito: controlla la connessione.';
+    }
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(esito)));
+  }
+
+  Future<void> _vediAbbonati() async {
+    final j = await _getAdmin('/api/aehtra/piani-elenco');
+    final lista = ((j['abbonati'] as List?) ?? const []).whereType<Map>().toList();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kCarta,
+        title: Text('Abbonati (${lista.length})', style: const TextStyle(color: kOro)),
+        content: lista.isEmpty
+            ? const Text('Nessun abbonamento attivo.', style: TextStyle(color: Colors.white70))
+            : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                for (final a in lista)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Text(
+                      '${a['nome']} · ${a['piano']}${a['scade'] is num ? ' · fino al ${_data(a['scade'])}' : ' · senza scadenza'}',
+                      style: const TextStyle(color: Colors.white70, fontSize: 13),
+                    ),
+                  ),
+              ]),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Chiudi'))],
+      ),
+    );
+  }
+
   /// "Revoca remota della chiave admin": blocca il pannello admin e
   /// l'accensione/spegnimento del pod (su questo e ogni altro telefono)
   /// finché non si accede di nuovo con Google — utile se il telefono con la
@@ -1507,6 +1595,14 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
           ),
         ),
       ],
+      _titolo('Abbonamenti'),
+      Text('Gratis 30 messaggi/giorno · Plus 4,99 €/mese 200 · Pro 11,99 €/mese 800. Senza account: 10.',
+          style: TextStyle(color: _cTesto60, fontSize: 12)),
+      const SizedBox(height: 6),
+      Wrap(spacing: 8, children: [
+        OutlinedButton(onPressed: _assegnaPiano, child: const Text('Assegna un piano', style: TextStyle(fontSize: 12))),
+        OutlinedButton(onPressed: _vediAbbonati, child: const Text('Vedi abbonati', style: TextStyle(fontSize: 12))),
+      ]),
       _titolo('Account registrati (${account.length})'),
       if (account.isEmpty)
         Padding(

@@ -33,6 +33,7 @@ class Bolla extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final x = msg;
+    final t = Tinte.di(context);
     final contenuto = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (x.foto != null)
         Padding(
@@ -49,14 +50,14 @@ class Bolla extends StatelessWidget {
       if (x.nota != null)
         Padding(
           padding: const EdgeInsets.only(bottom: 4),
-          child: Text(x.nota!, style: const TextStyle(fontSize: 12, color: Colors.white54)),
+          child: Text(x.nota!, style: TextStyle(fontSize: 12, color: t.testo3)),
         ),
       Text(x.testo,
           style: TextStyle(
               fontSize: 16,
               height: 1.45,
               fontStyle: x.pensa ? FontStyle.italic : FontStyle.normal,
-              color: x.pensa ? Colors.white54 : Colors.white.withValues(alpha: 0.93))),
+              color: x.pensa ? t.testo3 : t.testo)),
     ]);
     // Stile minimale: i tuoi messaggi in una bolla discreta a destra, le
     // risposte di Aethra come semplice testo a tutta larghezza.
@@ -67,7 +68,7 @@ class Bolla extends StatelessWidget {
           margin: const EdgeInsets.symmetric(vertical: 8),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * .8),
-          decoration: BoxDecoration(color: kMiaBolla, borderRadius: BorderRadius.circular(20)),
+          decoration: BoxDecoration(color: t.miaBolla, borderRadius: BorderRadius.circular(20)),
           child: contenuto,
         ),
       );

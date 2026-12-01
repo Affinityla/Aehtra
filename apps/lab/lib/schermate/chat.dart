@@ -16,6 +16,7 @@ import 'account.dart';
 import 'admin.dart';
 import 'bolla.dart';
 import 'collegamento.dart';
+import 'piano.dart';
 import 'pod.dart';
 
 /// La chat con Aehtra. Mostra soltanto: a decidere come rispondere è Aehtra.
@@ -41,6 +42,13 @@ class _ChatPageState extends State<ChatPage> {
   bool _ascolto = false;
   bool _conversazione = false; // conversazione a voce continua (microfono)
   String _dettato = '';
+  // Admin solo se il server lo conferma (sessione Google sascau1607@gmail.com):
+  // finché non risponde, pannello admin e tasto del pod restano nascosti.
+  bool _adminVerificato = false;
+  // Tema: bianco di giorno, scuro la sera (si ricontrolla ogni minuto).
+  bool _chiaro = diGiorno();
+  Timer? _orologio;
+  Tinte get _t => Tinte(_chiaro);
 
   static const _sug = [
     'Cos\'è una variabile in programmazione?',
@@ -55,12 +63,17 @@ class _ChatPageState extends State<ChatPage> {
     super.initState();
     _msgs.add(Msg(false,
         'Sono Aethra. Scrivimi qui sotto.'));
+    _orologio = Timer.periodic(const Duration(minutes: 1), (_) {
+      final c = diGiorno();
+      if (c != _chiaro && mounted) setState(() => _chiaro = c);
+    });
     _avvia();
   }
 
   @override
   void dispose() {
     _timerPezzo?.cancel();
+    _orologio?.cancel();
     Dettatura.ferma();
     _lettore?.chiudi();
     _ctl.dispose();
@@ -79,10 +92,31 @@ class _ChatPageState extends State<ChatPage> {
       _lettore = Lettore(a.modello)..onCambio = () { if (mounted) setState(() {}); };
     });
     _controllaModello();
+    _verificaAdmin();
     a.feedback.invia();
     a.aggiornaFile().then((n) {
       if (n > 0 && mounted) setState(() => _aggiornati += n);
     });
+  }
+
+  /// Chiede al server se chi usa l'app è l'admin. Se il server dice di no, la
+  /// chiave admin salvata sul telefono si cancella: pannello e pod spariscono.
+  Future<void> _verificaAdmin() async {
+    final a = _aehtra;
+    if (a == null) return;
+    final p = await a.modello.piano();
+    if (p == null) return; // server non raggiungibile: restano nascosti
+    final admin = p['admin'] == true && (a.archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty;
+    if (p['admin'] != true && (a.archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty) {
+      await a.archivio.scrivi('pod-chiave-admin', '');
+    }
+    if (mounted) setState(() => _adminVerificato = admin);
+  }
+
+  Future<void> _apriPiano() async {
+    final a = _aehtra;
+    if (a == null) return;
+    await apriPiano(context, a);
   }
 
   Future<void> _controllaModello() async {
@@ -115,7 +149,10 @@ class _ChatPageState extends State<ChatPage> {
     final a = _aehtra;
     if (a == null) return;
     final cambiato = await apriAccount(context, a);
-    if (mounted && cambiato == true) setState(() {});
+    if (mounted && cambiato == true) {
+      setState(() => _adminVerificato = false);
+      await _verificaAdmin();
+    }
   }
 
   Future<void> _apriAdmin() async {
@@ -358,7 +395,7 @@ class _ChatPageState extends State<ChatPage> {
   /// True solo per Andrei: la chiave admin arriva soltanto accedendo con
   /// l'account Google sascau1607@gmail.com (vedi account.dart). A chiunque
   /// altro pannello admin, accensione del pod e comandi rapidi non compaiono.
-  bool get _admin => (_aehtra?.archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty;
+  bool get _admin => _adminVerificato && (_aehtra?.archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty;
 
   Color get _coloreStato {
     final s = _statoModello ?? '';
@@ -371,10 +408,13 @@ class _ChatPageState extends State<ChatPage> {
   @override
   Widget build(BuildContext context) {
     final m = _aehtra?.memoria;
-    return Scaffold(
-      backgroundColor: kSfondo,
+    final t = _t;
+    return Theme(
+      data: _chiaro ? temaChiaro : temaAehtra,
+      child: Scaffold(
+      backgroundColor: t.sfondo,
       appBar: AppBar(
-        backgroundColor: kSfondo,
+        backgroundColor: t.sfondo,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -384,34 +424,35 @@ class _ChatPageState extends State<ChatPage> {
           onTap: _admin ? _apriCollegamento : null,
           behavior: HitTestBehavior.opaque,
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            const Text('Aethra', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w600)),
+            Text('Aethra', style: TextStyle(color: t.testo, fontSize: 19, fontWeight: FontWeight.w600)),
             const SizedBox(width: 8),
             Container(width: 7, height: 7, decoration: BoxDecoration(color: _coloreStato, shape: BoxShape.circle)),
             if (_admin && m != null) ...[
               const SizedBox(width: 8),
               Text('${_statoModello ?? ''}${_aggiornati > 0 ? ' · $_aggiornati file aggiornati' : ''}',
-                  style: const TextStyle(fontSize: 12, color: Colors.white54)),
+                  style: TextStyle(fontSize: 12, color: t.testo3)),
             ],
           ]),
         ),
         actions: [
           if ((_lettore?.parlando ?? false))
             IconButton(
-              icon: const Icon(Icons.stop_circle_outlined, color: Colors.white70),
+              icon: Icon(Icons.stop_circle_outlined, color: t.testo2),
               tooltip: 'Zittisci',
               onPressed: () => _lettore?.ferma(),
             ),
           if (_admin)
             IconButton(
-              icon: const Icon(Icons.power_settings_new, color: Colors.white70),
+              icon: Icon(Icons.power_settings_new, color: t.testo2),
               tooltip: 'Pod',
               onPressed: _apriPod,
             ),
           PopupMenuButton<String>(
-            icon: const Icon(Icons.more_horiz, color: Colors.white70),
-            color: kBarra,
+            icon: Icon(Icons.more_horiz, color: t.testo2),
+            color: t.barra,
             onSelected: (v) {
               if (v == 'account') _apriAccount();
+              if (v == 'piano') _apriPiano();
               if (v == 'voce') _cambiaVoce();
               if (v == 'admin') _apriAdmin();
             },
@@ -420,6 +461,7 @@ class _ChatPageState extends State<ChatPage> {
                 value: 'account',
                 child: Text((_aehtra?.modello.nomeUtente.isNotEmpty ?? false) ? 'Account · ${_aehtra!.modello.nomeUtente}' : 'Accedi'),
               ),
+              const PopupMenuItem(value: 'piano', child: Text('Il tuo piano')),
               if (_aehtra?.modello.voceDisponibile ?? false)
                 PopupMenuItem(value: 'voce', child: Text(_voceAttiva ? 'Disattiva la voce' : 'Attiva la voce')),
               if (_admin) const PopupMenuItem(value: 'admin', child: Text('Pannello admin')),
@@ -449,9 +491,9 @@ class _ChatPageState extends State<ChatPage> {
                     child: Wrap(spacing: 8, runSpacing: 8, children: [
                       for (final s in _sug)
                         ActionChip(
-                          label: Text(s, style: const TextStyle(fontSize: 13.5, color: Colors.white70)),
+                          label: Text(s, style: TextStyle(fontSize: 13.5, color: t.testo2)),
                           backgroundColor: Colors.transparent,
-                          side: const BorderSide(color: Color(0x2EFFFFFF)),
+                          side: BorderSide(color: t.bordo),
                           shape: const StadiumBorder(),
                           onPressed: () => _invia(s),
                         ),
@@ -465,6 +507,7 @@ class _ChatPageState extends State<ChatPage> {
           if (_fotoInAttesa != null) _anteprimaFoto(),
           _barraScrittura(),
         ]),
+      ),
       ),
     );
   }
@@ -481,7 +524,7 @@ class _ChatPageState extends State<ChatPage> {
   ];
 
   Widget _pulsantiAdmin() => Container(
-        color: kSfondo,
+        color: _t.sfondo,
         height: 44,
         child: ListView(
           scrollDirection: Axis.horizontal,
@@ -491,9 +534,9 @@ class _ChatPageState extends State<ChatPage> {
               Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: ActionChip(
-                  label: Text(etichetta, style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                  label: Text(etichetta, style: TextStyle(fontSize: 12, color: _t.testo2)),
                   backgroundColor: Colors.transparent,
-                  side: const BorderSide(color: Color(0x2EFFFFFF)),
+                  side: BorderSide(color: _t.bordo),
                   visualDensity: VisualDensity.compact,
                   onPressed: _occupata ? null : () => _invia(testo),
                 ),
@@ -505,8 +548,8 @@ class _ChatPageState extends State<ChatPage> {
   // Tasto 📎 (1/12/2026): foto (fotocamera o galleria) o file da far leggere ad Aehtra.
   Widget _menuAllega() => PopupMenuButton<String>(
         tooltip: 'Allega',
-        icon: Icon(Icons.add, color: _fotoInAttesa != null ? kOro : Colors.white70),
-        color: kBarra,
+        icon: Icon(Icons.add, color: _fotoInAttesa != null ? kOro : _t.testo2),
+        color: _t.barra,
         enabled: !_occupata,
         onSelected: (v) async {
           if (v == 'web') {
@@ -576,7 +619,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Widget _anteprimaFoto() => Container(
-        color: kSfondo,
+        color: _t.sfondo,
         padding: const EdgeInsets.fromLTRB(18, 6, 12, 0),
         alignment: Alignment.centerLeft,
         child: Stack(children: [
@@ -595,13 +638,13 @@ class _ChatPageState extends State<ChatPage> {
   bool get _ricercaWeb => (_aehtra?.archivio.leggi('ricerca-web') ?? '1') != '0';
 
   Widget _barraScrittura() => Container(
-        color: kSfondo,
+        color: _t.sfondo,
         child: SafeArea(
           top: false,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
             child: Container(
-              decoration: BoxDecoration(color: kBarra, borderRadius: BorderRadius.circular(26)),
+              decoration: BoxDecoration(color: _t.barra, borderRadius: BorderRadius.circular(26)),
               padding: const EdgeInsets.fromLTRB(2, 2, 6, 2),
               child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                 _menuAllega(),
@@ -613,10 +656,10 @@ class _ChatPageState extends State<ChatPage> {
                     textInputAction: TextInputAction.newline,
                     keyboardType: TextInputType.multiline,
                     textCapitalization: TextCapitalization.sentences,
-                    style: const TextStyle(fontSize: 16),
+                    style: TextStyle(fontSize: 16, color: _t.testo),
                     decoration: InputDecoration(
                       hintText: _ascolto ? 'Ti ascolto…' : (_conversazione ? 'Conversazione a voce…' : 'Scrivi ad Aethra'),
-                      hintStyle: const TextStyle(color: Colors.white38),
+                      hintStyle: TextStyle(color: _t.testo3),
                       border: InputBorder.none,
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 13),
@@ -625,7 +668,7 @@ class _ChatPageState extends State<ChatPage> {
                 ),
                 IconButton(
                   icon: Icon(_conversazione ? Icons.mic : Icons.mic_none,
-                      color: _conversazione ? (_ascolto ? Colors.redAccent : const Color(0xFFFF8A9A)) : Colors.white70),
+                      color: _conversazione ? (_ascolto ? Colors.redAccent : const Color(0xFFFF8A9A)) : _t.testo2),
                   tooltip: _conversazione ? 'Conversazione a voce attiva: tocca per terminare' : 'Parla con Aethra',
                   onPressed: _microfono,
                 ),
@@ -637,10 +680,10 @@ class _ChatPageState extends State<ChatPage> {
                     child: IconButton.filled(
                       padding: EdgeInsets.zero,
                       style: IconButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        disabledBackgroundColor: const Color(0x33FFFFFF),
+                        backgroundColor: _t.invio,
+                        disabledBackgroundColor: _t.bordo,
                       ),
-                      icon: const Icon(Icons.arrow_upward_rounded, size: 22, color: Color(0xFF121216)),
+                      icon: Icon(Icons.arrow_upward_rounded, size: 22, color: _t.invioIcona),
                       onPressed: _occupata ? null : () => _invia(),
                     ),
                   ),
@@ -724,9 +767,9 @@ class _SondaggioBannerState extends State<_SondaggioBanner> {
     return Container(
       margin: const EdgeInsets.fromLTRB(14, 8, 14, 0),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: kCarta, borderRadius: BorderRadius.circular(14), border: Border.all(color: kViola)),
+      decoration: BoxDecoration(color: Tinte.di(context).barra, borderRadius: BorderRadius.circular(14), border: Border.all(color: kViola)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(s['domanda'] as String? ?? '', style: const TextStyle(color: kOro, fontWeight: FontWeight.w700, fontSize: 13)),
+        Text(s['domanda'] as String? ?? '', style: TextStyle(color: Tinte.di(context).testo, fontWeight: FontWeight.w700, fontSize: 13)),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
