@@ -122,6 +122,7 @@ class Lettore {
   Future<void> inizia() async {
     await ferma();
     _giro++;
+    _segnalaStop();
     _coda.clear();
     _consumato = 0;
     _chiusa = false;
@@ -225,14 +226,22 @@ class Lettore {
     return File('${_cartella!.path}/aehtra_voce_$n.wav');
   }
 
-  Future<void> _attendiStop(int giro) async {
-    while (giro == _giro) {
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-    }
+  // Prima controllava ogni 200 ms se la lettura era stata fermata (consumo
+  // continuo della CPU): ora aspetta un segnale che arriva solo allo stop.
+  Completer<void> _stop = Completer<void>();
+  Future<void> _attendiStop(int giro) {
+    if (giro != _giro) return Future.value();
+    return _stop.future;
+  }
+
+  void _segnalaStop() {
+    if (!_stop.isCompleted) _stop.complete();
+    _stop = Completer<void>();
   }
 
   Future<void> ferma() async {
     _giro++;
+    _segnalaStop();
     _chiusa = true;
     _segnala();
     final f = _finito;
@@ -251,6 +260,7 @@ class Lettore {
 
   void chiudi() {
     _giro++;
+    _segnalaStop();
     _player.dispose();
   }
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/material.dart';
@@ -55,6 +56,7 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
+    _timerPezzo?.cancel();
     Dettatura.ferma();
     _lettore?.chiudi();
     _ctl.dispose();
@@ -175,13 +177,43 @@ class _ChatPageState extends State<ChatPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t), backgroundColor: kBarra));
   }
 
-  void _giu() {
+  int _silenzi = 0;
+  bool _giuInAttesa = false;
+  void _giu({bool anima = true}) {
+    // un solo salto per fotogramma: prima ogni pezzo dello streaming
+    // lanciava una nuova animazione e il telefono si scaldava (1/12/2026)
+    if (_giuInAttesa) return;
+    _giuInAttesa = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scroll.hasClients) {
-        _scroll.animateTo(_scroll.position.maxScrollExtent,
-            duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+      _giuInAttesa = false;
+      if (!_scroll.hasClients) return;
+      final fine = _scroll.position.maxScrollExtent;
+      if (anima) {
+        _scroll.animateTo(fine, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+      } else {
+        _scroll.jumpTo(fine);
       }
     });
+  }
+
+  // Streaming a scatti di ~100 ms invece che a ogni pezzo: stessa sensazione,
+  // molti meno ridisegni dello schermo.
+  Timer? _timerPezzo;
+  String? _pezzoInAttesa;
+  void _mostraPezzo() {
+    _timerPezzo = null;
+    final finora = _pezzoInAttesa;
+    if (finora == null || !mounted) return;
+    setState(() {
+      final i = _msgs.lastIndexWhere((x) => x.pensa || x.inDiretta);
+      final m = Msg(false, finora, inDiretta: true);
+      if (i >= 0) {
+        _msgs[i] = m;
+      } else {
+        _msgs.add(m);
+      }
+    });
+    _giu(anima: false);
   }
 
   Future<void> _invia([String? testo]) async {
@@ -207,18 +239,13 @@ class _ChatPageState extends State<ChatPage> {
     // ogni frase appena è conclusa.
     final r = await a.rispondi(q, onPezzo: (finora) {
       if (!mounted) return;
-      setState(() {
-        final i = _msgs.lastIndexWhere((x) => x.pensa || x.inDiretta);
-        final m = Msg(false, finora, inDiretta: true);
-        if (i >= 0) {
-          _msgs[i] = m;
-        } else {
-          _msgs.add(m);
-        }
-      });
+      _pezzoInAttesa = finora;
+      _timerPezzo ??= Timer(const Duration(milliseconds: 100), _mostraPezzo);
       if (parla) _lettore?.aggiungi(finora);
-      _giu();
     });
+    _timerPezzo?.cancel();
+    _timerPezzo = null;
+    _pezzoInAttesa = null;
     if (r.fonte == Fonte.modello) {
       HapticFeedback.selectionClick();
       _statoModello = 'Accesa';
@@ -298,9 +325,21 @@ class _ChatPageState extends State<ChatPage> {
     if (!mounted) return;
     setState(() => _ascolto = false);
     if (invia && testo.isNotEmpty) {
+      _silenzi = 0;
       await _invia(testo);
     } else if (invia && _conversazione) {
-      // silenzio: si riascolta
+      // silenzio: si riascolta, ma dopo 3 silenzi di fila la conversazione
+      // si chiude da sola: il microfono sempre acceso scaldava il telefono
+      _silenzi++;
+      if (_silenzi >= 3) {
+        setState(() => _conversazione = false);
+        _silenzi = 0;
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('Conversazione a voce in pausa: nessuno parlava. Tocca il microfono per riprendere.')));
+        }
+        return;
+      }
       await Future<void>.delayed(const Duration(milliseconds: 300));
       _ascolta();
     }
@@ -375,14 +414,19 @@ class _ChatPageState extends State<ChatPage> {
         child: Column(children: [
           if (_aehtra != null) _SondaggioBanner(aehtra: _aehtra!),
           Expanded(
-            child: ListView(
-              controller: _scroll,
-              padding: const EdgeInsets.all(14),
-              children: [
-                for (final x in _msgs)
-                  Bolla(x, onTieniPremuto: x.domanda == null ? null : () => _valuta(x)),
-                if (_mostraSug)
-                  Wrap(spacing: 8, runSpacing: 8, children: [
+            // Lista «pigra» (disegna solo le bolle visibili) dentro un confine
+            // di ridisegno: lo sfondo non si ridipinge a ogni parola nuova.
+            child: RepaintBoundary(
+              child: ListView.builder(
+                controller: _scroll,
+                padding: const EdgeInsets.all(14),
+                itemCount: _msgs.length + (_mostraSug ? 1 : 0),
+                itemBuilder: (context, i) {
+                  if (i < _msgs.length) {
+                    final x = _msgs[i];
+                    return Bolla(x, onTieniPremuto: x.domanda == null ? null : () => _valuta(x));
+                  }
+                  return Wrap(spacing: 8, runSpacing: 8, children: [
                     for (final s in _sug)
                       ActionChip(
                         label: Text(s),
@@ -390,8 +434,9 @@ class _ChatPageState extends State<ChatPage> {
                         side: const BorderSide(color: kViola),
                         onPressed: () => _invia(s),
                       ),
-                  ]),
-              ],
+                  ]);
+                },
+              ),
             ),
           ),
           _barraScrittura(),
