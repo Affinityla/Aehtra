@@ -24,7 +24,7 @@ class _Pod extends StatefulWidget {
 
 class _PodState extends State<_Pod> {
   static const _kChiave = 'pod-chiave-admin';
-  static const _base = 'https://affinity.sascau1607.workers.dev';
+  static const _base = 'https://aehtra.giveme1m.it';
 
   late final _chiave = TextEditingController(text: widget.aehtra.archivio.leggi(_kChiave) ?? '');
   final _http = http.Client();
