@@ -1,0 +1,443 @@
+"""
+Server di chat compatibile OpenAI per il modello di Aethra (Qwen3.5-9B + LoRA,
+dal 30/11/2026 — prima era Qwen3-8B), pensato per girare sul pod RunPod e
+rispondere all'app AFFINITY tramite il proxy /api/aehtra/chat del sito.
+
+Espone: POST /v1/chat/completions  {messages:[...], max_tokens?, temperature?}
+         GET  /salute              controllo rapido che il modello sia pronto
+"""
+import json
+import os
+# 1/12/2026: transformers scarica dall'hub kernel già compilati (pacchetto «kernels»)
+# che chiedono un triton più nuovo di quello di torch: il modello non si caricava
+# («cannot import name 'extra' from triton...»). Si usano i kernel locali.
+os.environ.setdefault("USE_HUB_KERNELS", "0")
+os.environ.setdefault("DISABLE_KERNEL_MAPPING", "1")
+import shutil
+import time
+import threading
+import urllib.error
+import urllib.request
+
+import torch
+from fastapi import FastAPI, Response, Request
+from fastapi.responses import StreamingResponse
+from typing import Union, List, Optional
+from pydantic import BaseModel
+
+# Qwen3.5 è nativamente multimodale: la scheda ufficiale (Hugging Face) usa
+# AutoModelForMultimodalLM + AutoProcessor invece di AutoModelForCausalLM +
+# AutoTokenizer. Import difensivo: se la libreria transformers installata sul
+# pod è troppo vecchia per avere questa classe, NON deve bloccare l'avvio di
+# tutto il server (altrimenti Aethra resterebbe completamente giù) — si torna
+# alle classi classiche, e se anche quelle non bastano per questo modello
+# l'errore resta comunque contenuto dentro _carica() più sotto, visibile in
+# /salute invece di far crashare il processo.
+try:
+    from transformers import AutoModelForMultimodalLM as _ClasseModello, AutoProcessor as _ClasseProcessore, BitsAndBytesConfig
+    MULTIMODALE = True
+except ImportError:
+    from transformers import AutoModelForCausalLM as _ClasseModello, AutoTokenizer as _ClasseProcessore, BitsAndBytesConfig
+    MULTIMODALE = False
+
+MODELLO = os.environ.get("MODELLO", "/workspace/aehtra/aehtra-qwen3.5-9b-merged")
+MODELLO_HF_FALLBACK = os.environ.get("MODELLO_HF", "Qwen/Qwen3.5-9B")
+# Adattatore LoRA creato da un riaddestramento incrementale (pod/aehtra_addestra.py),
+# se presente viene applicato sopra il modello di base già caricato.
+ADATTATORE = os.environ.get("ADATTATORE", "/workspace/aehtra/adattatore")
+# Scritto da pod/aehtra_avvio.py dopo ogni tentativo di riaddestramento: lo
+# leggiamo qui solo per mostrarlo in /salute, senza dover guardare i log a mano.
+STATO_RIADDESTRAMENTO = os.environ.get("AEHTRA_DIR", "/workspace/aehtra") + "/stato_riaddestramento.json"
+SYSTEM_PROMPT = (
+    "Sei Aethra, l'intelligenza artificiale e regista di AFFINITY, creata da Andrei, un gioco di associazioni di parole. "
+    "NOVA, ATLAS, LOKI, NYX ed ECHO sono personaggi del gioco che tu fai parlare quando serve: non sei nessuno di loro, "
+    "il tuo nome resta sempre e solo Aethra. Rispondi sempre in italiano, con frasi chiare e naturali, gentile e un po' giocosa."
+)
+
+app = FastAPI()
+_stato = {"pronto": False, "errore": None, "tok": None, "model": None}
+
+
+def _carica():
+    try:
+        origine = MODELLO if os.path.isdir(MODELLO) else MODELLO_HF_FALLBACK
+        print("Carico il modello da:", origine, flush=True)
+        bnb = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=torch.bfloat16,
+            bnb_4bit_use_double_quant=True,
+        )
+        tok = _ClasseProcessore.from_pretrained(origine)
+        model = _ClasseModello.from_pretrained(
+            origine, quantization_config=bnb, device_map="auto", torch_dtype=torch.bfloat16
+        )
+        if os.path.exists(ADATTATORE + "/adapter_config.json"):
+            from peft import PeftModel
+            print("Applico l'adattatore riaddestrato:", ADATTATORE, flush=True)
+            model = PeftModel.from_pretrained(model, ADATTATORE)
+        model.eval()
+        _stato["tok"] = tok
+        _stato["model"] = model
+        _stato["pronto"] = True
+        print("Modello pronto.", flush=True)
+    except Exception as e:  # il server resta vivo anche se il caricamento fallisce
+        _stato["errore"] = str(e)
+        print("Errore nel caricamento del modello:", e, flush=True)
+
+
+# --- Motore veloce: vLLM (30/11/2026) ----------------------------------------
+# Con transformers in 4-bit (bitsandbytes) Aehtra scrive lenta. Se sul pod c'è
+# l'ambiente di vLLM (/workspace/aehtra/venv-vllm, installato in sottofondo da
+# avvio.sh), si avvia vLLM con una versione del modello già compressa per lui
+# (INT4 W4A16) e questo server gli passa le domande. Se vLLM non parte entro il
+# tempo limite, si torna al motore di prima (transformers), così Aehtra non resta
+# mai senza modello. AEHTRA_MOTORE=transformers forza il motore di prima.
+VLLM_PY = os.environ.get("AEHTRA_VLLM_PY", "/workspace/aehtra/venv-vllm/bin/python")
+VLLM_MODELLO = os.environ.get("AEHTRA_VLLM_MODELLO", "RedHatAI/Qwen3.5-9B-quantized.w4a16")
+VLLM_PORTA = int(os.environ.get("AEHTRA_VLLM_PORTA", "8100"))
+VLLM_URL = f"http://127.0.0.1:{VLLM_PORTA}"
+
+
+def _avvia_vllm():
+    """Prova ad avviare vLLM; True se risponde entro il tempo limite."""
+    import subprocess
+
+    # 01/12/2026, scelta di Andrei: si torna al modello originale Qwen/Qwen3.5-9B
+    # con l'adattatore addestrato (motore transformers). vLLM resta installato ma
+    # parte solo con AEHTRA_MOTORE=vllm: oggi non carica l'adattatore.
+    if os.environ.get("AEHTRA_MOTORE", "transformers") != "vllm" or not os.path.exists(VLLM_PY):
+        return False
+    quota = os.environ.get("AEHTRA_VLLM_MEMORIA", "0.7")  # il resto della GPU resta alla voce (il modello da solo occupa ~9,4 GB)
+    cmd = [
+        VLLM_PY, "-m", "vllm.entrypoints.openai.api_server",
+        "--model", VLLM_MODELLO, "--served-model-name", "aehtra",
+        "--host", "127.0.0.1", "--port", str(VLLM_PORTA),
+        "--gpu-memory-utilization", quota, "--max-model-len", os.environ.get("AEHTRA_VLLM_CONTESTO", "8192"),
+        "--limit-mm-per-prompt", '{"image": 0, "video": 0}',
+        # Qwen3.5 ha strati "Mamba": ogni conversazione contemporanea vuole un
+        # blocco di cache; i 256 predefiniti non ci stanno (errore visto il
+        # 30/11/2026 su A4500 da 20 GB). A noi ne bastano pochi.
+        "--max-num-seqs", os.environ.get("AEHTRA_VLLM_SEQ", "8"),
+    ]
+    print("Avvio vLLM:", " ".join(cmd), flush=True)
+    log = open(os.environ.get("AEHTRA_DIR", "/workspace/aehtra") + "/vllm.log", "a")
+    env = {**os.environ, "HF_HUB_ENABLE_HF_TRANSFER": os.environ.get("HF_HUB_ENABLE_HF_TRANSFER", "0")}
+    proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env)
+    _stato["vllm_proc"] = proc
+    limite = time.time() + int(os.environ.get("AEHTRA_VLLM_ATTESA", "900"))
+    while time.time() < limite:
+        if proc.poll() is not None:
+            print("vLLM si è chiuso (codice", proc.returncode, "): torno al motore di prima.", flush=True)
+            return False
+        try:
+            with urllib.request.urlopen(VLLM_URL + "/v1/models", timeout=5) as r:
+                if r.status == 200:
+                    return True
+        except Exception:
+            pass
+        time.sleep(5)
+    print("vLLM non è partito in tempo: torno al motore di prima.", flush=True)
+    proc.kill()
+    return False
+
+
+def _avvio():
+    try:
+        if _avvia_vllm():
+            _stato.update(motore="vllm", pronto=True, errore=None)
+            print("Aehtra pronta con vLLM.", flush=True)
+            return
+    except Exception as e:
+        print("vLLM non disponibile:", e, flush=True)
+    _stato["motore"] = "transformers"
+    _carica()
+
+
+threading.Thread(target=_avvio, daemon=True).start()
+
+
+class Messaggio(BaseModel):
+    role: str
+    # Testo semplice oppure (1/12/2026) lista di parti in stile OpenAI:
+    # {"type":"text","text":...} e {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,..."}}
+    content: Union[str, List[dict]]
+
+
+class RichiestaChat(BaseModel):
+    messages: List[Messaggio]
+    max_tokens: Optional[int] = 300
+    temperature: Optional[float] = 0.7
+    # Streaming (30/11/2026): le parole arrivano man mano (SSE in stile OpenAI),
+    # così l'app le mostra subito e la voce parte dalla prima frase pronta.
+    stream: Optional[bool] = False
+
+
+def _dimensione_cartella(percorso):
+    """Somma le dimensioni dei file in una cartella (solo stat, niente letture)."""
+    totale = 0
+    for base, _, file in os.walk(percorso):
+        for f in file:
+            try:
+                totale += os.path.getsize(os.path.join(base, f))
+            except OSError:
+                pass
+    return totale
+
+
+def _spazio_modello():
+    """Spazio occupato dal modello + eventuale adattatore sul pod, in GB
+    (idea pannello admin "spazio del modello sul pod": utile prima di un
+    riaddestramento). None se non riusciamo a leggerlo."""
+    try:
+        totale = 0
+        origine = MODELLO if os.path.isdir(MODELLO) else None
+        if origine:
+            totale += _dimensione_cartella(origine)
+        else:
+            # Pod senza copia locale (30/11/2026): il modello base viene scaricato
+            # da Hugging Face nella sua cache, che va contata al suo posto.
+            casa = os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface")
+            cache = os.environ.get("HF_HUB_CACHE") or os.path.join(casa, "hub")
+            cartella = os.path.join(cache, "models--" + MODELLO_HF_FALLBACK.replace("/", "--"))
+            for c in (cartella, os.path.join("/workspace/.cache/huggingface/hub", "models--" + MODELLO_HF_FALLBACK.replace("/", "--"))):
+                if os.path.isdir(c):
+                    totale += _dimensione_cartella(c)
+                    break
+        if os.path.isdir(ADATTATORE):
+            totale += _dimensione_cartella(ADATTATORE)
+        return round(totale / (1024 ** 3), 2) if totale else None
+    except Exception:
+        return None
+
+
+def _spazio_disco():
+    """Spazio libero/totale su /workspace, in GB."""
+    try:
+        uso = shutil.disk_usage("/workspace")
+        return {"liberoGB": round(uso.free / (1024 ** 3), 1), "totaleGB": round(uso.total / (1024 ** 3), 1)}
+    except Exception:
+        return None
+
+
+@app.get("/salute")
+def salute():
+    risposta = {"pronto": _stato["pronto"], "errore": _stato["errore"], "motore": _stato.get("motore")}
+    try:
+        with open(STATO_RIADDESTRAMENTO) as f:
+            risposta["ultimo_riaddestramento"] = json.load(f)
+    except Exception:
+        pass
+    risposta["spazioModelloGB"] = _spazio_modello()
+    risposta["spazioDisco"] = _spazio_disco()
+    risposta["voce"] = _stato_voce()
+    return risposta
+
+
+# --- La voce di Aethra (30/11/2026) -----------------------------------------
+# La sintesi vocale gira in un processo a parte (pod/aehtra_voce.py, ambiente
+# Python separato su 127.0.0.1:8765): qui la si inoltra soltanto.
+# Porta 8765: la 8001 è già occupata da un servizio dell'immagine RunPod
+# (scoperto il 30/11/2026: la voce non riusciva a partire).
+VOCE = "http://127.0.0.1:" + os.environ.get("AEHTRA_VOCE_PORTA", "8765")
+
+
+def _stato_voce():
+    try:
+        with urllib.request.urlopen(VOCE + "/stato", timeout=2) as r:
+            return json.loads(r.read())
+    except Exception:
+        return {"pronta": False, "errore": "La voce non è ancora partita su questo pod."}
+
+
+class RichiestaVoce(BaseModel):
+    input: str
+
+
+@app.post("/v1/audio/speech")
+def voce(req: RichiestaVoce):
+    corpo = json.dumps({"testo": req.input[:600]}).encode("utf-8")
+    rq = urllib.request.Request(VOCE + "/parla", data=corpo, headers={"content-type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(rq, timeout=90) as r:
+            return Response(r.read(), media_type="audio/wav")
+    except urllib.error.HTTPError as e:
+        return Response(e.read(), status_code=e.code, media_type="application/json")
+    except Exception as e:
+        return Response(json.dumps({"errore": "La voce non risponde: " + str(e)[:200]}), status_code=503, media_type="application/json")
+
+
+@app.get("/voce/riferimento.wav")
+def voce_riferimento_wav():
+    try:
+        with urllib.request.urlopen(VOCE + "/riferimento.wav", timeout=10) as r:
+            return Response(r.read(), media_type="audio/wav")
+    except Exception:
+        return Response(status_code=404)
+
+
+@app.get("/voce/riferimento.txt")
+def voce_riferimento_txt():
+    try:
+        with urllib.request.urlopen(VOCE + "/riferimento.txt", timeout=10) as r:
+            return Response(r.read(), media_type="text/plain; charset=utf-8")
+    except Exception:
+        return Response(status_code=404)
+
+
+def _chat_vllm(msgs, req):
+    """Passa la domanda a vLLM (API compatibile OpenAI): stesso formato di
+    risposta, sia intera sia in streaming."""
+    corpo = json.dumps({
+        "model": "aehtra",
+        "messages": msgs,
+        "max_tokens": min(int(req.max_tokens or 300), int(os.environ.get("MAX_TOKENS", "1500"))),
+        "temperature": max(req.temperature or 0.7, 0.0),
+        "stream": bool(req.stream),
+        "chat_template_kwargs": {"enable_thinking": False},
+    }).encode("utf-8")
+    rq = urllib.request.Request(VLLM_URL + "/v1/chat/completions", data=corpo, headers={"content-type": "application/json"}, method="POST")
+    if req.stream:
+        def pezzi():
+            try:
+                with urllib.request.urlopen(rq, timeout=300) as r:
+                    for riga in r:
+                        riga = riga.decode("utf-8").strip()
+                        if not riga.startswith("data:"):
+                            continue
+                        dati = riga[5:].strip()
+                        if dati == "[DONE]":
+                            break
+                        try:
+                            j = json.loads(dati)
+                            c = (j.get("choices") or [{}])[0].get("delta", {}).get("content")
+                        except Exception:
+                            c = None
+                        if c:
+                            yield "data: " + json.dumps({"choices": [{"delta": {"content": c}}]}, ensure_ascii=False) + "\n\n"
+            except Exception as e:
+                yield "data: " + json.dumps({"errore": "vLLM: " + str(e)[:200]}, ensure_ascii=False) + "\n\n"
+            yield "data: [DONE]\n\n"
+        return StreamingResponse(pezzi(), media_type="text/event-stream")
+    with urllib.request.urlopen(rq, timeout=300) as r:
+        j = json.loads(r.read())
+    testo = ((j.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+    return {"choices": [{"message": {"role": "assistant", "content": testo.strip()}}], "created": int(time.time()), "model": "aehtra"}
+
+
+def _genera_a_pezzi(tok, model, enc, parametri):
+    """Genera in un thread e restituisce i pezzi di testo appena pronti, come
+    eventi SSE {"choices":[{"delta":{"content": ...}}]} e infine [DONE]."""
+    from transformers import TextIteratorStreamer
+
+    tokenizer = getattr(tok, "tokenizer", tok)  # il processore multimodale contiene il tokenizer
+    streamer = TextIteratorStreamer(tokenizer, skip_prompt=True, skip_special_tokens=True, timeout=120)
+
+    def lavora():
+        with torch.no_grad():
+            model.generate(**enc, **parametri, streamer=streamer)
+
+    threading.Thread(target=lavora, daemon=True).start()
+    try:
+        for pezzo in streamer:
+            if pezzo:
+                yield "data: " + json.dumps({"choices": [{"delta": {"content": pezzo}}]}, ensure_ascii=False) + "\n\n"
+    except Exception as e:
+        yield "data: " + json.dumps({"errore": str(e)[:200]}, ensure_ascii=False) + "\n\n"
+    yield "data: [DONE]\n\n"
+
+
+def _solo_testo(c):
+    if isinstance(c, str):
+        return c
+    return "\n".join(str(p.get("text", "")) for p in c if isinstance(p, dict) and p.get("type") == "text")
+
+
+def _parti(c):
+    if isinstance(c, str):
+        return [{"type": "text", "text": c}]
+    out = []
+    for p in c:
+        if not isinstance(p, dict):
+            continue
+        if p.get("type") == "text":
+            out.append({"type": "text", "text": str(p.get("text", ""))})
+        elif p.get("type") in ("image_url", "image"):
+            url = (p.get("image_url") or {}).get("url") if p.get("type") == "image_url" else p.get("url")
+            if isinstance(url, str) and url.startswith("data:image/") and "," in url:
+                import base64, io
+                from PIL import Image
+                try:
+                    img = Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1]))).convert("RGB")
+                    img.thumbnail((1024, 1024))
+                    out.append({"type": "image", "image": img})
+                except Exception:
+                    out.append({"type": "text", "text": "[foto non leggibile]"})
+    return out or [{"type": "text", "text": ""}]
+
+
+@app.post("/v1/chat/completions")
+def chat(req: RichiestaChat):
+    if not _stato["pronto"]:
+        msg = "Il modello si sta ancora caricando, riprova tra poco." if not _stato["errore"] else ("Modello non disponibile: " + _stato["errore"])
+        return {"choices": [{"message": {"role": "assistant", "content": msg}}]}
+    msgs = [m.dict() for m in req.messages]
+    if not msgs or msgs[0]["role"] != "system":
+        msgs = [{"role": "system", "content": SYSTEM_PROMPT}] + msgs
+    if _stato.get("motore") == "vllm":
+        return _chat_vllm([{"role": m["role"], "content": _solo_testo(m["content"])} for m in msgs], req)
+    tok, model = _stato["tok"], _stato["model"]
+    if MULTIMODALE:
+        # Il processore multimodale di Qwen3.5 vuole il content come lista di
+        # "parti" anche per il solo testo (vedi esempio ufficiale sulla scheda
+        # del modello), non come stringa semplice. Le foto (1/12/2026) arrivano
+        # come data URL base64 e diventano immagini PIL.
+        msgs = [{"role": m["role"], "content": _parti(m["content"])} for m in msgs]
+    else:
+        msgs = [{"role": m["role"], "content": _solo_testo(m["content"])} for m in msgs]
+    try:
+        enc = tok.apply_chat_template(msgs, tokenize=True, add_generation_prompt=True, enable_thinking=False, return_tensors="pt", return_dict=True)
+    except TypeError:
+        # enable_thinking potrebbe non essere supportato dal template di questo modello
+        enc = tok.apply_chat_template(msgs, tokenize=True, add_generation_prompt=True, return_tensors="pt", return_dict=True)
+    if not hasattr(enc, "items"):
+        # Rete di sicurezza: se il processore ignora comunque tokenize=True e
+        # restituisce una stringa (visto in produzione il 30/11 con Qwen3.5-9B:
+        # AttributeError 'str' object has no attribute 'items'), tokenizziamo
+        # a mano invece di far fallire la richiesta con un 500.
+        enc = tok(enc, return_tensors="pt")
+    enc = {k: v.to(model.device) for k, v in enc.items()}
+    parametri = dict(
+        max_new_tokens=min(int(req.max_tokens or 300), int(os.environ.get("MAX_TOKENS", "1500"))),
+        do_sample=(req.temperature or 0) > 0.01,
+        temperature=max(req.temperature or 0.7, 0.01),
+    )
+    if req.stream:
+        return StreamingResponse(_genera_a_pezzi(tok, model, enc, parametri), media_type="text/event-stream")
+    with torch.no_grad():
+        out = model.generate(**enc, **parametri)
+    risposta = tok.decode(out[0][enc["input_ids"].shape[1]:], skip_special_tokens=True).strip()
+    return {
+        "choices": [{"message": {"role": "assistant", "content": risposta}}],
+        "created": int(time.time()),
+        "model": "aehtra",
+    }
+
+
+# «Addestra adesso» dal pannello admin dell'app (1/12/2026): il server AFFINITY chiama qui con la
+# chiave admin; si scarica lotto.sh aggiornato e si addestrano i file approvati (PEZZO=caricati).
+# Il lotto gira in una sessione sua, così sopravvive al riavvio di questo server durante l'addestramento.
+@app.post("/lotto/avvia")
+def lotto_avvia(request: Request):
+    import subprocess
+    tok = os.environ.get("AFFINITY_TOKEN", "")
+    if not tok or request.headers.get("x-token") != tok:
+        return Response(status_code=403, content='{"ok":false,"errore":"chiave sbagliata"}', media_type="application/json")
+    gira = subprocess.run("pgrep -f 'lotto[^ ]*\\.sh' | head -1", shell=True, capture_output=True, text=True).stdout.strip()
+    if gira:
+        return {"ok": False, "errore": "C'è già un addestramento in corso."}
+    s = os.environ.get("AFFINITY_URL", "https://aehtra.giveme1m.it")
+    cmd = (f"cd /workspace/aehtra/script && curl -fsSL {s}/pod/lotto.sh -o lotto_app.sh && "
+           "PEZZO=caricati EPOCHE=2 bash lotto_app.sh > /workspace/lotto_app.log 2>&1")
+    subprocess.Popen(["bash", "-c", cmd], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return {"ok": True}

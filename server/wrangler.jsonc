@@ -1,0 +1,13 @@
+{
+  // Server di Aethra (1/12/2026): indirizzo proprio aehtra.giveme1m.it, separato dal gioco.
+  // - /pod/*  : gli script del pod (scaricati da avvio.sh a ogni accensione), da pubblico/pod
+  // - il resto: inoltrato al Worker del gioco «affinity» con un service binding, dove per ora
+  //   stanno ancora i dati (enigmi, feedback, lotto) e la gestione del pod.
+  "name": "aehtra",
+  "main": "index.js",
+  "compatibility_date": "2025-11-01",
+  "assets": { "directory": "./pubblico", "binding": "ASSETS" },
+  "services": [{ "binding": "GIOCO", "service": "affinity" }],
+  "routes": [{ "pattern": "aehtra.giveme1m.it", "custom_domain": true }],
+  "observability": { "logs": { "enabled": true } }
+}

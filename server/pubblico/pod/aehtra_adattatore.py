@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Copia dell'adattatore addestrato sul server principale (1/12/2026).
+  aehtra_adattatore.py salva [nota]   -> carica /workspace/aehtra/adattatore sul server
+  aehtra_adattatore.py scarica        -> lo riprende dal server se sul pod manca
+Il server lo tiene a pezzi da 120 KB; ogni pezzo e' controllato con sha256 finale."""
+import hashlib, io, json, os, sys, tarfile, time, urllib.request
+
+SERVER = os.environ.get("AFFINITY_URL", "https://aehtra.giveme1m.it")
+TOKEN = os.environ.get("AFFINITY_TOKEN", "")
+A = os.environ.get("ADATTATORE", os.environ.get("AEHTRA_DIR", "/workspace/aehtra") + "/adattatore")
+PEZZO = 120000  # sotto il limite di 128 KiB per valore dello storage del Durable Object
+
+
+def http(metodo, coda, dati=None, attesa=120):
+    h = {"user-agent": "Mozilla/5.0 (X11; Linux x86_64) AehtraPod/1.0", "x-aehtra-admin": TOKEN}
+    if dati is not None:
+        h["content-type"] = "application/octet-stream"
+    ultimo = None
+    for prova in range(4):
+        try:
+            rq = urllib.request.Request(SERVER + "/api/aehtra/adattatore" + coda, data=dati, headers=h, method=metodo)
+            return urllib.request.urlopen(rq, timeout=attesa).read()
+        except Exception as e:
+            ultimo = e
+            time.sleep(3 * (prova + 1))
+    raise ultimo
+
+
+def salva(nota=""):
+    if not os.path.exists(A + "/adapter_config.json"):
+        raise SystemExit("Nessun adattatore da salvare.")
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as t:
+        for f in sorted(os.listdir(A)):
+            if os.path.isfile(A + "/" + f):
+                t.add(A + "/" + f, arcname=f)
+    dati = buf.getvalue()
+    v = time.strftime("%Y%m%d-%H%M%S")
+    n = (len(dati) + PEZZO - 1) // PEZZO
+    for i in range(n):
+        http("POST", f"?v={v}&i={i}", dati[i * PEZZO:(i + 1) * PEZZO])
+    http("POST", f"?v={v}&fine=1", json.dumps({"pezzi": n, "byte": len(dati), "sha256": hashlib.sha256(dati).hexdigest(), "nota": nota}).encode())
+    # rilettura di controllo: quello che sta sul server deve essere identico
+    if hashlib.sha256(_leggi(v, n)).hexdigest() != hashlib.sha256(dati).hexdigest():
+        raise SystemExit("La copia sul server non coincide.")
+    print(f"Adattatore salvato sul server: versione {v}, {len(dati) / 1e6:.1f} MB in {n} pezzi, riletto e identico.", flush=True)
+
+
+def _leggi(v, n):
+    return b"".join(http("GET", f"?v={v}&i={i}") for i in range(n))
+
+
+def scarica():
+    if os.path.exists(A + "/adapter_config.json"):
+        print("Adattatore già presente sul pod.", flush=True)
+        return
+    meta = json.loads(http("GET", "") or b"{}")
+    if not meta.get("v"):
+        print("Sul server non c'è ancora nessun adattatore.", flush=True)
+        return
+    dati = _leggi(meta["v"], int(meta["pezzi"]))
+    if hashlib.sha256(dati).hexdigest() != meta.get("sha256"):
+        raise SystemExit("Adattatore scaricato ma rovinato: non lo uso.")
+    os.makedirs(A + ".tmp", exist_ok=True)
+    with tarfile.open(fileobj=io.BytesIO(dati), mode="r:gz") as t:
+        for m in t.getmembers():
+            if m.isfile() and "/" not in m.name and not m.name.startswith("."):
+                t.extract(m, A + ".tmp")
+    os.rename(A + ".tmp", A)
+    print(f"Adattatore {meta['v']} scaricato dal server ({len(dati) / 1e6:.1f} MB).", flush=True)
+
+
+def salva_hf(nota=""):
+    """Secondo backup su Hugging Face (repo privata), se nel pod ci sono HF_TOKEN
+    con permesso di scrittura e AEHTRA_HF_REPO (es. nomeutente/aehtra-adattatore)."""
+    tok, repo = os.environ.get("HF_TOKEN", ""), os.environ.get("AEHTRA_HF_REPO", "")
+    if not tok or not repo:
+        print("Backup su Hugging Face saltato: mancano HF_TOKEN o AEHTRA_HF_REPO nel pod.", flush=True)
+        return
+    try:
+        from huggingface_hub import HfApi
+        api = HfApi(token=tok)
+        api.create_repo(repo, private=True, exist_ok=True)
+        api.upload_folder(folder_path=A, repo_id=repo, commit_message=("Adattatore di Aehtra " + time.strftime("%Y-%m-%d %H:%M") + " " + nota).strip())
+        print("Backup su Hugging Face fatto:", repo, flush=True)
+    except Exception as e:
+        print("Backup su Hugging Face non riuscito:", str(e)[:200], flush=True)
+
+
+if __name__ == "__main__":
+    if not TOKEN:
+        raise SystemExit("Manca AFFINITY_TOKEN.")
+    if sys.argv[1:2] == ["salva"]:
+        salva(" ".join(sys.argv[2:]))
+        salva_hf(" ".join(sys.argv[2:]))
+    else:
+        scarica()
