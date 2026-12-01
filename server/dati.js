@@ -137,6 +137,15 @@ export class Dati extends DurableObject {
     await this.ctx.storage.setAlarm(Date.now() + 15 * 60 * 1000);
   }
 
+  // Diagnosi leggera (nessun dato sensibile): serve a controllare che l'allarme del pod giri.
+  async diagnosiPod() {
+    const st = this.ctx.storage, al = await st.getAlarm();
+    return { allarme: al ? new Date(al).toISOString() : null, storicoN: (await st.get("storicoN")) || 0,
+      ultimoUsoChat: (await st.get("ultimoUsoChat")) || null, tariffaOraria: (await st.get("tariffaOraria")) || 0,
+      ultimaRiconciliazione: this.memoPod.ultimaRiconciliazione ? new Date(this.memoPod.ultimaRiconciliazione).toISOString() : null,
+      macchina: this.memoPod.macchinaCache ? { stato: this.memoPod.macchinaCache.stato || null, errore: this.memoPod.macchinaCache.errore || null } : null };
+  }
+
   async statoGruppi() {
     const out = {};
     for (const nome of Object.keys(GRUPPI)) out[nome] = (await this.ctx.storage.get("gruppo:" + nome)) || { attivo: false };
