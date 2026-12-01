@@ -205,7 +205,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Eliminare?'),
-        content: Text('«${f['nome']}» sparisce dalla memoria di Aehtra. Non si può annullare.'),
+        content: Text('«${f['nome']}» sparisce dalla memoria di Aethra. Non si può annullare.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Elimina')),
@@ -263,7 +263,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(e['tipo'] == 'ricerca' ? 'Ricerca web 🔎' : (conferma ? 'Confermato 👍' : 'Corretto 👎'), style: const TextStyle(fontSize: 11, color: kOro)),
         Text('Domanda: ${e['domanda']}', style: const TextStyle(fontSize: 12)),
-        Text('Aehtra ha risposto: ${e['risposta']}', style: const TextStyle(fontSize: 12)),
+        Text('Aethra ha risposto: ${e['risposta']}', style: const TextStyle(fontSize: 12)),
         if (giusta.isNotEmpty) Text('Risposta giusta: $giusta', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
         for (final f in ((e['fonti'] as List?) ?? const []).whereType<Map>())
           Text('Fonte: ${f['titolo'] ?? ''}', style: TextStyle(fontSize: 11, color: _cTesto.withOpacity(0.6))),
@@ -338,7 +338,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     if (!mounted) return;
     if (ok) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Fatto: Aehtra se ne accorgerà entro 10 minuti, al prossimo giro del pod.')),
+        const SnackBar(content: Text('Fatto: Aethra se ne accorgerà entro 10 minuti, al prossimo giro del pod.')),
       );
     }
   }
@@ -364,7 +364,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
             style: const TextStyle(color: Colors.white),
             decoration: const InputDecoration(
               labelText: 'Testo (vuoto = funzionamento normale)',
-              hintText: 'Es: Aehtra sta facendo manutenzione, torna tra poco!',
+              hintText: 'Es: Aethra sta facendo manutenzione, torna tra poco!',
             ),
           ),
         ]),
@@ -484,7 +484,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   /// Messaggio broadcast agli utenti (idea "messaggio broadcast agli
   /// utenti"): manda una notifica push a tutti i telefoni registrati.
   Future<void> _dialogoBroadcast() async {
-    final titolo = TextEditingController(text: 'Aehtra');
+    final titolo = TextEditingController(text: 'Aethra');
     final messaggio = TextEditingController();
     final risultato = await showDialog<bool>(
       context: context,
@@ -501,7 +501,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
             controller: messaggio,
             maxLines: 3,
             style: const TextStyle(color: Colors.white),
-            decoration: const InputDecoration(labelText: 'Messaggio', hintText: 'Es: Aehtra ha imparato qualcosa di nuovo!'),
+            decoration: const InputDecoration(labelText: 'Messaggio', hintText: 'Es: Aethra ha imparato qualcosa di nuovo!'),
           ),
         ]),
         actions: [
@@ -640,7 +640,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 3),
                   child: Text(
-                    '${t['io'] == true ? "Tu" : "Aehtra"}: ${t['testo']}',
+                    '${t['io'] == true ? "Tu" : "Aethra"}: ${t['testo']}',
                     style: TextStyle(color: t['io'] == true ? Colors.white70 : Colors.lightBlueAccent, fontSize: 13),
                   ),
                 ),
@@ -651,7 +651,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Text('Aehtra: ${e['risposta'] ?? ''}', style: const TextStyle(color: Colors.lightBlueAccent, fontSize: 13)),
+                child: Text('Aethra: ${e['risposta'] ?? ''}', style: const TextStyle(color: Colors.lightBlueAccent, fontSize: 13)),
               ),
             ]),
           ),
@@ -721,7 +721,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     final costi = d['costi'] as Map<String, dynamic>?;
     final account = (d['account'] as List?) ?? const [];
     final testo = StringBuffer()
-      ..writeln('Pannello admin Aehtra — ${_data(DateTime.now().millisecondsSinceEpoch)}')
+      ..writeln('Pannello admin Aethra — ${_data(DateTime.now().millisecondsSinceEpoch)}')
       ..writeln('Pod: ${macchina?['stato'] ?? '—'} · ultimo uso in chat: ${_data(pod?['ultimoUsoChat'])}')
       ..writeln(
           'Addestramento: ${addestramento?['riaddestramenti'] ?? 0} riaddestramenti (ultimo ${_data(addestramento?['riaddestramentoData'])}), ${addestramento?['correzioniNonIncorporate'] ?? 0} correzioni non ancora incorporate')
@@ -1063,7 +1063,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       ListTile(
         contentPadding: EdgeInsets.zero,
         leading: const Icon(Icons.face_retouching_natural, color: kOro),
-        title: Text('Carattere e voce di Aehtra', style: TextStyle(color: _cTesto, fontSize: 14)),
+        title: Text('Carattere e voce di Aethra', style: TextStyle(color: _cTesto, fontSize: 14)),
         subtitle: Text('Come risponde e come suona', style: TextStyle(color: _cTesto60, fontSize: 12)),
         trailing: Icon(Icons.chevron_right, color: _cTesto38),
         onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PersonalitaPage(aehtra: widget.aehtra))),
@@ -1075,7 +1075,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         secondary: Icon(_pausaEnigmi == true ? Icons.pause_circle_outline : Icons.auto_awesome, color: kOro),
         title: Text('Creazione di enigmi in pausa', style: TextStyle(color: _cTesto, fontSize: 14)),
         subtitle: Text(
-          _pausaEnigmi == null ? 'Leggo lo stato…' : (_pausaEnigmi! ? 'Aehtra non crea enigmi nuovi' : 'Aehtra crea enigmi a ogni ciclo'),
+          _pausaEnigmi == null ? 'Leggo lo stato…' : (_pausaEnigmi! ? 'Aethra non crea enigmi nuovi' : 'Aethra crea enigmi a ogni ciclo'),
           style: TextStyle(color: _cTesto60, fontSize: 12),
         ),
         value: _pausaEnigmi ?? false,
@@ -1088,7 +1088,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         Padding(
           padding: const EdgeInsets.only(bottom: 6),
           child: Text(
-            'Tariffa non ancora letta: si aggiorna da sola appena il pod di Aehtra è acceso.',
+            'Tariffa non ancora letta: si aggiorna da sola appena il pod di Aethra è acceso.',
             style: TextStyle(color: _cTesto60, fontSize: 12),
           ),
         ),
@@ -1166,7 +1166,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         const Text('Nessuna correzione o conferma in attesa.', style: TextStyle(fontSize: 12))
       else
         for (final e in _daApprovare.whereType<Map>()) _daApprovareRiga(e),
-      _titolo('File e foto mandati ad Aehtra (${_file.length})'),
+      _titolo('File e foto mandati ad Aethra (${_file.length})'),
       if (_file.isEmpty)
         const Text('Nessun file o foto.', style: TextStyle(fontSize: 12))
       else
@@ -1451,7 +1451,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
             ]),
           ),
         ),
-      _titolo('Feedback ricevuti da Aehtra'),
+      _titolo('Feedback ricevuti da Aethra'),
       if (_feedback.isEmpty)
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),

@@ -39,7 +39,7 @@ jobs:
       - name: Permessi e nome
         run: |
           sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' android/app/src/main/AndroidManifest.xml
-          sed -i 's#android:label="[^"]*"#android:label="Aehtra"#' android/app/src/main/AndroidManifest.xml
+          sed -i 's#android:label="[^"]*"#android:label="Aethra"#' android/app/src/main/AndroidManifest.xml
       - name: Collega Firebase (notifiche push)
         run: |
           cp firebase/google-services.json android/app/google-services.json
@@ -101,14 +101,14 @@ jobs:
       - name: Genera i file iOS
         run: flutter create --platforms=android,ios --org com.affinityla --project-name aehtra .
       - name: Nome app
-        run: /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Aehtra" ios/Runner/Info.plist
-      - name: Microfono e voce (parlare con Aehtra)
+        run: /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Aethra" ios/Runner/Info.plist
+      - name: Microfono e voce (parlare con Aethra)
         run: |
           P=ios/Runner/Info.plist
-          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'Aehtra usa il microfono solo quando tocchi il tasto per parlarle.'" $P || true
-          /usr/libexec/PlistBuddy -c "Add :NSSpeechRecognitionUsageDescription string 'Aehtra trasforma in testo quello che le dici, per risponderti.'" $P || true
-          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Aehtra usa la fotocamera solo quando scatti una foto da mostrarle.'" $P || true
-          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'Aehtra apre la galleria solo per la foto che scegli di mostrarle.'" $P || true
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'Aethra usa il microfono solo quando tocchi il tasto per parlarle.'" $P || true
+          /usr/libexec/PlistBuddy -c "Add :NSSpeechRecognitionUsageDescription string 'Aethra trasforma in testo quello che le dici, per risponderti.'" $P || true
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Aethra usa la fotocamera solo quando scatti una foto da mostrarle.'" $P || true
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'Aethra apre la galleria solo per la foto che scegli di mostrarle.'" $P || true
           sed -i '' "s/^# platform :ios.*/platform :ios, '13.0'/" ios/Podfile 2>/dev/null || true
       - name: Collega Firebase (notifiche push)
         run: cp firebase/GoogleService-Info.plist ios/Runner/GoogleService-Info.plist

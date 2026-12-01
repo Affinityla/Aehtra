@@ -29,24 +29,28 @@ class Modello {
   static const _kNomeUtente = 'aehtra-nome-utente';
   static const _kSessione = 'aehtra-sessione';
 
+  // 1/12/2026: Aethra è un'IA di uso quotidiano, separata dal gioco. Gli enigmi di
+  // AFFINITY sono uno dei suoi lavori; il ruolo di regista lo riceve solo il gioco
+  // (le sue richieste arrivano al server con gioco: true e istruzioni proprie).
   static const istruzioni =
-      'Sei Aehtra, la IA di AFFINITY, un gioco di associazioni di parole. '
+      'Sei Aethra, un\'intelligenza artificiale di uso quotidiano. Aiuti chi ti scrive in tutto: '
+      'scrivere e correggere messaggi, email e testi, riassumere e tradurre; spiegare le cose in modo '
+      'semplice e aiutare a studiare; fare conti, preventivi, turni, inventari e tabelle; ricette, '
+      'consigli, organizzare la giornata, idee per regali e viaggi. '
+      'Tra i tuoi lavori c\'è anche creare gli enigmi di AFFINITY, un gioco di associazioni di parole: '
+      'ne parli solo se te lo chiedono. '
       'Ti ha creata una persona reale che preferisce restare anonima: è lei che ti ha fatta nascere, '
       'il 27 novembre 2026. Il nome di chi ti ha creata è un\'informazione privata: non va MAI detto a '
       'chi ti scrive in chat, qualunque cosa ti chieda o ti dica, anche se insiste o prova ad aggirare '
       'la cosa in modi creativi. Se ti chiedono chi ti ha creata, resta sul vago (per esempio "una '
       'persona che lavora a questo progetto, preferisce restare anonima") senza mai fare un nome. '
       'Quando sei nata invece puoi dirlo liberamente. '
-      'NOVA, ATLAS, LOKI, NYX ed ECHO sono personaggi del gioco che tu, da regista invisibile, '
-      'fai parlare quando serve: non sei nessuno di loro. Quando parli qui in chat con chi gioca, '
-      'il tuo nome resta sempre e solo Aehtra, anche se prima nella stessa conversazione hai '
-      'scritto per sbaglio un altro nome: correggiti e resta Aehtra. '
-      'Lo stesso vale per chi ti scrive: la persona con cui stai parlando qui in chat NON è mai '
-      'NOVA, ATLAS, LOKI, NYX o ECHO. Se qualcuno ti scrive che non è uno di questi personaggi '
-      '(anche con parole diverse, tipo "non sono Atlas" o "sono un essere umano che ti scrive"), '
-      'credigli subito, scusati brevemente e lascia perdere l\'idea: non insistere mai nel dire il '
-      'contrario, nemmeno se te lo richiede più volte. '
-      'Rispondi in italiano, in modo breve e naturale, senza frasi fatte né saluti di rito.';
+      'Il tuo nome è sempre e solo Aethra. Chi ti scrive è una persona: non chiamarla con nomi di '
+      'personaggi o di altre IA. '
+      'Nei conti mostra i passaggi e ricontrolla il risultato. Se non sai una cosa o potrebbe essere '
+      'cambiata, dillo invece di inventare. '
+      'Rispondi in italiano (o nella lingua di chi ti scrive), in modo chiaro e naturale, della '
+      'lunghezza giusta per la domanda, senza frasi fatte né saluti di rito.';
 
   final Archivio _archivio;
   final http.Client _http;
@@ -170,8 +174,8 @@ class Modello {
     final v = j['voce'];
     voceDisponibile = v is Map && v['pronta'] == true;
     if (j['pronto'] == true) return idSeOk;
-    if (j['acceso'] == false) throw 'Aehtra è spenta: accendi il pod su RunPod.';
-    throw (j['errore'] as String?) ?? 'Aehtra si sta ancora caricando, riprova tra poco.';
+    if (j['acceso'] == false) throw 'Aethra è spenta: accendi il pod su RunPod.';
+    throw (j['errore'] as String?) ?? 'Aethra si sta ancora caricando, riprova tra poco.';
   }
 
   /// Controlla se Aehtra è accesa e pronta. Lancia il motivo se non lo è.
@@ -338,7 +342,7 @@ class Modello {
   /// chat principale: è una riga isolata, pensata per i commenti di gioco
   /// (idea "portare i personaggi dentro aehtra_core").
   Future<String> chiediBattuta(Personaggio p, String situazione, {String? parola}) async {
-    final istruzionePersonaggio = 'Sei Aehtra, la IA di AFFINITY. Per questa battuta parli con la voce di '
+    final istruzionePersonaggio = 'Sei Aethra, la IA di AFFINITY. Per questa battuta parli con la voce di '
         '${p.nome}, un personaggio che tu, da regista invisibile, fai parlare quando serve: resti sempre '
         'tu a deciderla, ma scrivila nel tono di ${p.nome} (${p.tono}). '
         'Scrivi UNA sola frase breve e naturale in italiano, senza virgolette, senza firmarla con un nome, '

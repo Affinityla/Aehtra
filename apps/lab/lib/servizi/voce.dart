@@ -211,7 +211,7 @@ class Lettore {
         errore = e;
       } else {
         final testo = e.toString();
-        errore = 'La voce di Aehtra non è disponibile: ${testo.length > 160 ? testo.substring(0, 160) : testo}';
+        errore = 'La voce di Aethra non è disponibile: ${testo.length > 160 ? testo.substring(0, 160) : testo}';
       }
     } finally {
       if (giro == _giro) _imposta(false);

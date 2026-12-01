@@ -49,7 +49,7 @@ class AehtraApp extends StatelessWidget {
   const AehtraApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'Aehtra',
+        title: 'Aethra',
         debugShowCheckedModeBanner: false,
         theme: temaAehtra,
         home: const ChatPage(),

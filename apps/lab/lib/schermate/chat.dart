@@ -54,7 +54,7 @@ class _ChatPageState extends State<ChatPage> {
   void initState() {
     super.initState();
     _msgs.add(Msg(false,
-        'Sono Aehtra. Scrivimi qui sotto.'));
+        'Sono Aethra. Scrivimi qui sotto.'));
     _avvia();
   }
 
@@ -137,7 +137,7 @@ class _ChatPageState extends State<ChatPage> {
           ListTile(
             leading: const Icon(Icons.check_circle_outline, color: kOro),
             title: const Text('È giusta'),
-            subtitle: const Text('Aehtra la impara alla prossima accensione'),
+            subtitle: const Text('Aethra la impara alla prossima accensione'),
             onTap: () => Navigator.pop(c, 'giusta'),
           ),
           ListTile(
@@ -238,7 +238,7 @@ class _ChatPageState extends State<ChatPage> {
       _mostraSug = false;
       _occupata = true;
       _msgs.add(Msg(true, q, foto: foto));
-      _msgs.add(Msg(false, foto != null ? 'Aehtra sta guardando la foto…' : 'Aehtra sta pensando…', pensa: true));
+      _msgs.add(Msg(false, foto != null ? 'Aethra sta guardando la foto…' : 'Aethra sta pensando…', pensa: true));
     });
     _giu();
     // Parla solo se chi usa l'app l'ha chiesto: altoparlante acceso o
@@ -303,7 +303,7 @@ class _ChatPageState extends State<ChatPage> {
     if (!await Dettatura.prepara()) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Per parlare con Aehtra consenti microfono e riconoscimento vocale in Impostazioni › Aehtra.')));
+          content: Text('Per parlare con Aethra consenti microfono e riconoscimento vocale in Impostazioni › Aethra.')));
       return;
     }
     HapticFeedback.mediumImpact();
@@ -370,7 +370,7 @@ class _ChatPageState extends State<ChatPage> {
           onTap: _apriCollegamento,
           behavior: HitTestBehavior.opaque,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Aehtra', style: TextStyle(color: kOro, fontWeight: FontWeight.w700)),
+          const Text('Aethra', style: TextStyle(color: kOro, fontWeight: FontWeight.w700)),
           Text(
             m == null
                 ? 'Mi preparo…'
@@ -533,7 +533,7 @@ class _ChatPageState extends State<ChatPage> {
       setState(() {
         _occupata = true;
         _msgs.add(Msg(true, '📎 ${f.name}'));
-        _msgs.add(Msg(false, 'Aehtra sta leggendo il file…', pensa: true));
+        _msgs.add(Msg(false, 'Aethra sta leggendo il file…', pensa: true));
       });
       _giu();
       final testo = LettoreFile.leggi(f.name, f.bytes!);
@@ -605,7 +605,7 @@ class _ChatPageState extends State<ChatPage> {
               textInputAction: TextInputAction.send,
               onSubmitted: (_) => _invia(),
               decoration: InputDecoration(
-                hintText: _ascolto ? 'Ti ascolto…' : (_conversazione ? 'Conversazione a voce…' : 'Scrivi ad Aehtra…'),
+                hintText: _ascolto ? 'Ti ascolto…' : (_conversazione ? 'Conversazione a voce…' : 'Scrivi ad Aethra…'),
                 filled: true,
                 fillColor: kBarra,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -620,7 +620,7 @@ class _ChatPageState extends State<ChatPage> {
             backgroundColor: _conversazione ? (_ascolto ? Colors.redAccent : const Color(0xFF8A2A3A)) : kBarra,
             child: IconButton(
               icon: Icon(_conversazione ? Icons.mic : Icons.mic_none, color: _conversazione ? Colors.white : kOro),
-              tooltip: _conversazione ? 'Conversazione a voce attiva: tocca per terminare' : 'Parla con Aehtra',
+              tooltip: _conversazione ? 'Conversazione a voce attiva: tocca per terminare' : 'Parla con Aethra',
               onPressed: _microfono,
             ),
           ),

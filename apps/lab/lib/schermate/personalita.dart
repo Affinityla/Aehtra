@@ -132,7 +132,7 @@ class _PersonalitaPageState extends State<PersonalitaPage> {
 
   Future<void> _ascolta() async {
     if (_lettore.parlando) return _lettore.ferma();
-    final errore = await _lettore.leggi('Ciao, sono Aehtra. Questa è la mia voce: ti piace come suono?');
+    final errore = await _lettore.leggi('Ciao, sono Aethra. Questa è la mia voce: ti piace come suono?');
     if (errore != null && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(errore)));
     _aggiornaStatoVoce();
   }
@@ -172,7 +172,7 @@ class _PersonalitaPageState extends State<PersonalitaPage> {
         backgroundColor: kCarta,
         appBar: AppBar(
           backgroundColor: const Color(0xE01A1540),
-          title: const Text('Personalità di Aehtra', style: TextStyle(color: kOro)),
+          title: const Text('Personalità di Aethra', style: TextStyle(color: kOro)),
           iconTheme: const IconThemeData(color: kOro),
         ),
         body: _carico
