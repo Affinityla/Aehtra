@@ -482,6 +482,25 @@ class _ChatPageState extends State<ChatPage> {
         ),
       );
 
+  bool get _ricercaWeb => (_aehtra?.archivio.leggi('ricerca-web') ?? '1') != '0';
+
+  // Menu a tendina accanto alla casella: ricerca web attiva o disattiva.
+  Widget _menuRicerca() => PopupMenuButton<bool>(
+        tooltip: 'Ricerca web',
+        icon: Icon(_ricercaWeb ? Icons.travel_explore : Icons.public_off, color: _ricercaWeb ? kOro : Colors.white38),
+        color: kBarra,
+        onSelected: (v) async {
+          await _aehtra?.archivio.scrivi('ricerca-web', v ? '1' : '0');
+          if (!mounted) return;
+          setState(() {});
+          _avviso(v ? 'Ricerca web attiva' : 'Ricerca web disattivata');
+        },
+        itemBuilder: (_) => [
+          CheckedPopupMenuItem(value: true, checked: _ricercaWeb, child: const Text('Ricerca web attiva')),
+          CheckedPopupMenuItem(value: false, checked: !_ricercaWeb, child: const Text('Ricerca web disattivata')),
+        ],
+      );
+
   Widget _barraScrittura() => Container(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
         decoration: const BoxDecoration(
@@ -489,6 +508,7 @@ class _ChatPageState extends State<ChatPage> {
           border: Border(top: BorderSide(color: Color(0x22FFFFFF))),
         ),
         child: Row(children: [
+          _menuRicerca(),
           Expanded(
             child: TextField(
               controller: _ctl,

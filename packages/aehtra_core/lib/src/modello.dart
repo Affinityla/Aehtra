@@ -109,6 +109,8 @@ class Modello {
         // Chiave admin salvata nel pannello: il server segna la chat come
         // «admin verificato» solo se questa coincide (1/12/2026).
         if ((_archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty) 'x-aehtra-admin': _archivio.leggi('pod-chiave-admin')!,
+        // Ricerca web spenta dal menu accanto alla casella di testo (1/12/2026).
+        if (_archivio.leggi('ricerca-web') == '0') 'x-aehtra-ricerca': '0',
       };
 
   /// Toglie il ragionamento interno del modello (<think>…</think>) dalla risposta.
