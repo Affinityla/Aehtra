@@ -3,7 +3,7 @@
 // le sue chiavi (ingresso «Verifica» del gioco) e da lì in poi si leggono e scrivono solo qui.
 import { DurableObject } from "cloudflare:workers";
 import { COPPIE_CALIBRA, RIPETUTE_CALIBRA } from "./calibra.js";
-import { leggiStoricoCosti, riconciliaPod, solaLettura } from "./pod.js";
+import { leggiStoricoCosti, riconciliaPod, podUrlAggiornato, spegniSeAcceso, storicoAdd } from "./pod.js";
 
 // Gruppi già spostati e le chiavi che si portano dietro (prefissi dell'archivio del gioco).
 export const GRUPPI = {
@@ -11,7 +11,7 @@ export const GRUPPI = {
     rotte: ["/api/aehtra/lotto-progresso", "/api/aehtra/lotto-stato", "/api/aehtra/personalita", "/api/aehtra/calibra"],
     prefissi: ["lottoProg", "lottoStato", "personalita", "cc:", "cs:", "cv:"],
   },
-  // Pod e costi: per ora solo la copia, per la prova «in ombra» (nessuna rotta ancora spostata)
+  // Pod e costi (2/12/2026): le rotte le gestisce rottaPod; la copia dal gioco avviene alla prima chiamata
   pod: {
     rotte: [],
     prefissi: ["storico", "tariffaOraria", "podurl", "podaggiornato", "podCambiatoQuando", "podSistematoQuando:", "ultimoUsoChat", "ultimoAvvioRichiesto", "tokenFcm"],
@@ -25,17 +25,6 @@ const J = (o, st = 200) => Response.json(o, { status: st });
 
 export class Dati extends DurableObject {
   constructor(ctx, env) { super(ctx, env); this.copie = {}; this.memoPod = {}; }
-
-  // Prova «in ombra» (1/12/2026): ricopia dal gioco i dati del pod e calcola costi e stato
-  // senza scrivere nulla e senza toccare RunPod, per confrontarli con quelli del gioco.
-  async ombraPod() {
-    const st = this.ctx.storage;
-    await this.assicura("pod", true);
-    const letto = await leggiStoricoCosti(st);
-    const cx = { st: solaLettura(st), env: this.env, memo: {}, scrivi: false };
-    const macchina = await riconciliaPod(cx, true);
-    return { costi: letto.costi, ultimeVoci: letto.storico.slice(0, 3), macchina, copia: (await st.get("gruppo:pod")) || null };
-  }
 
   // Copia (una volta sola) le chiavi del gruppo dal gioco. Restituisce lo stato del gruppo.
   async assicura(nome, pulisci = false) {
@@ -64,6 +53,88 @@ export class Dati extends DurableObject {
       })().finally(() => { delete this.copie[nome]; });
     }
     return this.copie[nome];
+  }
+
+
+  // ---- Pod e costi (2/12/2026: dal gioco ad Aethra). Chiamato dal gioco con l'ingresso «Pod».
+  cxPod() { return { st: this.ctx.storage, env: this.env, memo: this.memoPod, scrivi: true }; }
+  async rottaPod(percorso, metodo, cerca, corpo) {
+    const stato = await this.assicura("pod");
+    if (!(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(Date.now() + 15 * 60 * 1000);
+    void stato;
+    const st = this.ctx.storage, cx = this.cxPod(), q = new URLSearchParams(cerca || "");
+    const json = () => { try { return JSON.parse(corpo || "{}"); } catch (e) { return null; } };
+    const urlOk = (u) => /^https:\/\/[\w.-]+\.proxy\.runpod\.net$/.test(u);
+    switch (percorso) {
+      case "/api/aehtra/macchina": return J(await riconciliaPod(cx, q.get("forza") === "1"));
+      case "/api/aehtra/pod-scelto": {
+        const j = json(); if (!j) return new Response("json", { status: 400 });
+        const url = String(j.url || "").trim(); if (!urlOk(url)) return new Response("url", { status: 400 });
+        if (url !== (await st.get("podurl"))) { await st.put("podurl", url); await st.put("podaggiornato", new Date().toISOString()); }
+        await st.put("podCambiatoQuando", Date.now());
+        return J({ ok: true, url });
+      }
+      case "/api/aehtra/pod": {
+        if (metodo === "POST") {
+          const j = json(); if (!j) return new Response("json", { status: 400 });
+          const url = String(j.url || "").trim(); if (!urlOk(url)) return new Response("url", { status: 400 });
+          await st.put("podurl", url); await st.put("podaggiornato", new Date().toISOString());
+          return J({ ok: true, url });
+        }
+        const url = await podUrlAggiornato(cx);
+        return J({ url, aggiornato: (await st.get("podaggiornato")) || null });
+      }
+      case "/api/aehtra/podurl-attuale": return J({ url: await podUrlAggiornato(cx) });
+      case "/api/aehtra/usato": await st.put("ultimoUsoChat", Date.now()); return J({ ok: true });
+      case "/api/aehtra/ultimo-avvio":
+        if (metodo === "POST") { await st.put("ultimoAvvioRichiesto", Date.now()); return J({ ok: true }); }
+        return J({ quando: (await st.get("ultimoAvvioRichiesto")) || 0 });
+      case "/api/aehtra/auto-stato":
+        return J({ ultimoUsoChat: (await st.get("ultimoUsoChat")) || null, ultimoAvvioRichiesto: (await st.get("ultimoAvvioRichiesto")) || null });
+      case "/api/aehtra/notifiche-token": {
+        const j = json(); if (!j) return new Response("json", { status: 400 });
+        const token = String(j.token || "").trim(); if (!token) return new Response("token", { status: 400 });
+        const set = new Set((await st.get("tokenFcm")) || []); set.add(token);
+        await st.put("tokenFcm", Array.from(set));
+        return J({ ok: true });
+      }
+      case "/api/aehtra/token-fcm": {
+        if (metodo === "DELETE") {
+          const j = json() || {}; const via = new Set(Array.isArray(j.token) ? j.token : []);
+          await st.put("tokenFcm", ((await st.get("tokenFcm")) || []).filter((t) => !via.has(t)));
+          return J({ ok: true });
+        }
+        return J({ token: (await st.get("tokenFcm")) || [] });
+      }
+      case "/api/aehtra/storico-add": { const j = json() || {}; await storicoAdd(cx, j.tipo, j.motivo); return J({ ok: true }); }
+      case "/api/aehtra/tariffa": {
+        if (metodo === "POST") {
+          const j = json(); if (!j) return new Response("json", { status: 400 });
+          const v = Number(j.tariffaOraria);
+          await st.put("tariffaOraria", Number.isFinite(v) && v >= 0 ? Math.min(v, 50) : 0);
+          return J({ ok: true });
+        }
+        return J({ tariffaOraria: (await st.get("tariffaOraria")) || 0 });
+      }
+      case "/api/aehtra/pod-riepilogo": {
+        const l = await leggiStoricoCosti(st);
+        return J({ costi: l.costi, storico: l.storico, pod: {
+          url: (await st.get("podurl")) || "", aggiornato: (await st.get("podaggiornato")) || null,
+          ultimoUsoChat: (await st.get("ultimoUsoChat")) || null, ultimoAvvioRichiesto: (await st.get("ultimoAvvioRichiesto")) || null } });
+      }
+    }
+    return J({ errore: "rotta non trovata" }, 404);
+  }
+
+  // Controllo ogni 15 minuti: tiene in ordine storico e tariffa e spegne il pod dopo un'ora senza domande.
+  async alarm() {
+    const cx = this.cxPod();
+    try { await riconciliaPod(cx, true); } catch (e) {}
+    try {
+      const ultimo = (await this.ctx.storage.get("ultimoUsoChat")) || 0;
+      if (ultimo && Date.now() - ultimo > 60 * 60 * 1000) await spegniSeAcceso(cx);
+    } catch (e) {}
+    await this.ctx.storage.setAlarm(Date.now() + 15 * 60 * 1000);
   }
 
   async statoGruppi() {

@@ -235,3 +235,71 @@ export async function riconciliaPod(cx, forza) {
   }
   return (m.macchinaCache = { stato: p.status || "sconosciuto", nome: p.name || null, id, gpu, tariffaOraria: tariffa || null, accesoDa: p.status === "RUNNING" ? (p.startedAt || null) : null });
 }
+
+// --- Notifiche push (Firebase Cloud Messaging), portate dal gioco ---
+function base64url(dati) {
+  const bytes = typeof dati === "string" ? enc(dati) : new Uint8Array(dati);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+async function chiavePrivataFirebase(pem) {
+  const corpo = String(pem || "").replace(/-----BEGIN PRIVATE KEY-----/, "").replace(/-----END PRIVATE KEY-----/, "").replace(/\s+/g, "");
+  const bin = atob(corpo);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return crypto.subtle.importKey("pkcs8", bytes.buffer, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+}
+async function tokenAccessoFirebase(sa) {
+  const ora = Math.floor(Date.now() / 1000);
+  const daFirmare = base64url(JSON.stringify({ alg: "RS256", typ: "JWT" })) + "." + base64url(JSON.stringify({
+    iss: sa.client_email, scope: "https://www.googleapis.com/auth/firebase.messaging", aud: "https://oauth2.googleapis.com/token", iat: ora, exp: ora + 3600,
+  }));
+  const chiave = await chiavePrivataFirebase(sa.private_key);
+  const firma = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", chiave, enc(daFirmare));
+  const jwt = daFirmare + "." + base64url(firma);
+  const r = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=" + encodeURIComponent(jwt), signal: AbortSignal.timeout(15000),
+  });
+  if (!r.ok) throw new Error("Google non dà un token di accesso: " + r.status + " " + (await r.text()).slice(0, 300));
+  return (await r.json()).access_token;
+}
+// Non fa mai fallire chi la chiama: se Firebase non è configurato o va storto, non succede nulla.
+export async function inviaNotifichePush(cx, titolo, corpo) {
+  try {
+    let sa = {}; try { sa = JSON.parse(cx.env.FIREBASE_SERVICE_ACCOUNT || "{}"); } catch (e) {}
+    if (!sa.client_email || !sa.private_key || !sa.project_id) return;
+    const lista = (await cx.st.get("tokenFcm")) || [];
+    if (!lista.length) return;
+    const accesso = await tokenAccessoFirebase(sa);
+    const daRimuovere = [];
+    for (const token of lista) {
+      const r = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
+        method: "POST", headers: { authorization: `Bearer ${accesso}`, "content-type": "application/json" },
+        body: JSON.stringify({ message: { token, notification: { title: titolo, body: corpo } } }), signal: AbortSignal.timeout(15000),
+      });
+      if (!r.ok) { const t = await r.text(); if (r.status === 404 || /UNREGISTERED|NOT_FOUND|INVALID_ARGUMENT/.test(t)) daRimuovere.push(token); }
+    }
+    if (daRimuovere.length) await cx.st.put("tokenFcm", lista.filter((t) => !daRimuovere.includes(t)));
+  } catch (e) { /* la notifica è un extra */ }
+}
+
+// Spegne il pod se è acceso da più di un'ora e non arrivano domande in chat.
+export async function spegniSeAcceso(cx) {
+  const id = idPodDaUrl(await podUrlAggiornato(cx));
+  if (!id) return;
+  const r = await runpodFetch(`https://api.runpod.io/v2/pods/${id}`, { headers: intest(cx), signal: AbortSignal.timeout(15000) });
+  if (!r.ok) return;
+  const pod = await r.json();
+  if (pod.status !== "RUNNING") return;
+  const acceso = Date.parse(pod.startedAt || pod.lastStartedAt || "") || 0;
+  const riconosciuto = (await cx.st.get("podCambiatoQuando")) || 0;
+  if (Date.now() - Math.max(acceso, riconosciuto) < UNORA) return;
+  await runpodFetch(`https://api.runpod.io/v2/pods/${id}/action`, {
+    method: "POST", headers: intest(cx, { "content-type": "application/json" }),
+    body: JSON.stringify({ action: "stop" }), signal: AbortSignal.timeout(15000),
+  });
+  await storicoAdd(cx, "spegnimento", "automatico (un'ora senza domande)");
+  await inviaNotifichePush(cx, "Aethra si è spenta", "Un'ora senza domande in chat: il pod si è spento da solo.");
+}

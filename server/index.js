@@ -32,6 +32,14 @@ export class RunPod extends WorkerEntrypoint {
   }
 }
 
+// Pod e costi (2/12/2026): il gioco chiede qui accensioni, storico, tariffa, notifiche e indirizzo del pod.
+export class Pod extends WorkerEntrypoint {
+  async rotta(percorso, metodo, cerca, corpo) {
+    const r = await this.env.DATI.get(this.env.DATI.idFromName("aethra")).rottaPod(String(percorso), String(metodo || "GET"), String(cerca || ""), corpo == null ? null : String(corpo));
+    return { status: r.status, tipo: r.headers.get("content-type") || "application/json", corpo: await r.text() };
+  }
+}
+
 export default {
   async fetch(req, env) {
     const u = new URL(req.url);
@@ -53,9 +61,6 @@ export default {
         // se l'archivio di Aethra non risponde, si torna alla strada di prima (i dati del gioco)
         req = new Request(req.url, { method: req.method, headers: req.headers, body: corpo });
       }
-    }
-    if (u.pathname === "/api/aethra-interno/ombra-pod") {
-      return Response.json(await env.DATI.get(env.DATI.idFromName("aethra")).ombraPod());
     }
     if (u.pathname === "/api/aethra-interno/gruppi") {
       return Response.json(await env.DATI.get(env.DATI.idFromName("aethra")).statoGruppi());
