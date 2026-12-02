@@ -253,7 +253,8 @@ Future<void> apriMenuChat(
             voce(Icons.tune, 'Risposte', 'risposte', sotto: 'Lunghezza, tono, tipo, lingua, voce'),
             voce(Icons.palette_outlined, 'Aspetto', 'aspetto', sotto: 'Tema, dimensione del testo, vibrazioni'),
             voce(Icons.shield_outlined, 'Dati e privacy', 'dati', sotto: 'Cosa resta salvato sul telefono'),
-            voce(Icons.auto_awesome_outlined, 'Novità', 'novita', sotto: 'Versione $kVersioneApp'),
+            // la voce resta solo finché le novità di questa versione non sono state viste
+            if (kNovita.isNotEmpty && !imp.novitaViste) voce(Icons.auto_awesome_outlined, 'Novità', 'novita', sotto: 'Versione $kVersioneApp'),
             voce(Icons.help_outline, 'Come funziona Aethra', 'tutorial'),
             sezione('Account'),
             voce(Icons.person_outline, nome.isNotEmpty ? 'Account · $nome' : 'Accedi', 'account'),

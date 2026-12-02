@@ -170,7 +170,12 @@ class _ChatPageState extends State<ChatPage> {
       if (!imp.tutorialVisto) {
         await mostraTutorial(context, imp);
       } else if (!imp.novitaViste) {
-        await mostraNovita(context, imp);
+        // le novità si vedono una volta sola; se non ce ne sono si segnano come viste
+        if (kNovita.isEmpty) {
+          await imp.segnaNovita();
+        } else {
+          await mostraNovita(context, imp);
+        }
       }
     });
   }
