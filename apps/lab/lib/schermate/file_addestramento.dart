@@ -374,7 +374,10 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
         title: Text(f['nome']?.toString() ?? '', style: const TextStyle(fontSize: 14)),
         subtitle: Text('${f['esempi']} esempi${nTolte > 0 ? ' · $nTolte righe tolte' : ''} · ${_identita(f['identita'])} · ${_cervello(f)}',
             style: const TextStyle(fontSize: 12, color: Colors.white60)),
-        trailing: Text(stato, style: TextStyle(color: _colori[stato] ?? Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(stato, style: TextStyle(color: _colori[stato] ?? Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
+          const Icon(Icons.expand_more, size: 18, color: Colors.white38), // si tocca per i tasti (approva, scarta, elimina)
+        ]),
         childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
         expandedCrossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -383,7 +386,10 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
           Wrap(spacing: 8, children: [
             if (stato == 'da approvare') FilledButton(onPressed: () => _esito(f, 'approva'), child: const Text('Approva')),
             if (stato == 'da approvare') OutlinedButton(onPressed: () => _esito(f, 'scarta'), child: const Text('Scarta')),
-            TextButton(onPressed: () => _esito(f, 'elimina'), child: const Text('Elimina')),
+            // 2/12/2026: un file già studiato ma rimasto «approvato» (pod fermato prima di segnarlo)
+            // si toglie dal prossimo addestramento senza perderne la traccia
+            if (stato == 'approvato') OutlinedButton(onPressed: () => _esito(f, 'addestrato'), child: const Text('Segna già addestrato')),
+            TextButton(onPressed: () => _esito(f, 'elimina'), child: const Text('Elimina', style: TextStyle(color: Colors.redAccent))),
           ]),
         ],
       ),
