@@ -147,10 +147,13 @@ if riavvia; then
   P=$(python3 -c "import json;print(json.load(open('$D/esito_prima.json'))['somma'])"); N2=$(python3 -c "import json;print(json.load(open('$D/esito_dopo.json'))['somma'])")
   # esame doppio (1/12/2026): anche le domande di uso comune non devono calare di più di 3
   Q1=$(python3 -c "import json;print(json.load(open('$D/esito_prima.json')).get('quotidiano',0))"); Q2=$(python3 -c "import json;print(json.load(open('$D/esito_dopo.json')).get('quotidiano',0))")
+  # 2/12/2026: anche la scrittura (gialli lunghi e lotti di enigmi controllati in automatico) non deve calare di più di 1
+  G1=$(python3 -c "import json;print(json.load(open('$D/esito_prima.json')).get('genera',0))"); G2=$(python3 -c "import json;print(json.load(open('$D/esito_dopo.json')).get('genera',0))")
   # ogni esame resta salvato con il suo nome, per vedere quali domande cambiano
   mkdir -p $D/esami; T=$(date +%m%d_%H%M); cp $D/esito_prima.json $D/esami/${T}_${PEZZO:-lotto}_prima.json; cp $D/esito_dopo.json $D/esami/${T}_${PEZZO:-lotto}_dopo.json
   [ "${Q1:-0}" -gt 0 ] && dico "uso comune: $Q1 -> $Q2"
-  if [ "$N2" -lt "$((P-3))" ] || [ "${Q2:-0}" -lt "$((${Q1:-0}-3))" ]; then dico "${PEZZO:+$PEZZO }PEGGIORATA ($P -> $N2): rimetto l'adattatore di prima"; rimetti; riavvia; dico "tornata alla versione di prima"
+  [ "${G1:-0}" -gt 0 ] || [ "${G2:-0}" -gt 0 ] && dico "scrittura: $G1 -> $G2"
+  if [ "$N2" -lt "$((P-3))" ] || [ "${Q2:-0}" -lt "$((${Q1:-0}-3))" ] || [ "${G2:-0}" -lt "$((${G1:-0}-1))" ]; then dico "${PEZZO:+$PEZZO }PEGGIORATA ($P -> $N2): rimetto l'adattatore di prima"; rimetti; riavvia; dico "tornata alla versione di prima"
   else dico "${PEZZO:+$PEZZO }TENUTA ($P -> $N2)"; cp $D/esito_dopo.json $D/esito_prima.json; fase salvataggio; [ -n "$PEZZO" ] && cat $D/nuovi.jsonl >> $D/fatti.jsonl; if [ "$BERSAGLIO" = "affinity" ]; then rm -rf $B/adattatori/affinity_backup_$(date +%m%d); cp -r $A $B/adattatori/affinity_backup_$(date +%m%d); dico "adattatore AFFINITY tenuto sul pod (copia in adattatori/affinity_backup_$(date +%m%d))"; else ( cd $B/script && ADATTATORE=$A python3 aehtra_adattatore.py salva "lotto $(date +%d/%m) ${PEZZO:-01-05} $P -> $N2" >> $D/log.txt 2>&1 && dico "adattatore nuovo salvato sul server" || dico "ATTENZIONE: adattatore non salvato sul server" ); cat $D/coda.jsonl >> $B/feedback/esempi_imparati.jsonl 2>/dev/null; cat $D/nuovi.jsonl >> $B/feedback/esempi_imparati.jsonl; fi; rm -f $D/coda.jsonl
     # i file dell'app addestrati non si ripropongono
     if [ "$PEZZO" = "caricati" ]; then for i in $(cat $D/caricati_ids); do curl -s -m 15 -A "$UA" -X POST "$S/api/aehtra/dati-esito?k=$(TOKQ)" -H 'content-type: application/json' -d "{\"id\":\"$i\",\"azione\":\"addestrato\"}" > /dev/null; done; dico "file dell'app segnati come addestrati"; fi; fi

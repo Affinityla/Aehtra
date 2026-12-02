@@ -134,8 +134,9 @@ def rivedi(id_modello):
 
 # ---------------------------------------------------------------- casi del Detective (2/12/2026)
 # Gialli preparati qui come gli enigmi: pochi al giorno, controllati e poi approvati dall'admin
-# nel pannello del gioco. Prima di caricarli Aethra prova a risolverli conoscendo solo i
-# sospettati e gli indizi veri: se non trova il colpevole il caso è irrisolvibile e si butta.
+# nel pannello del gioco. Prima di caricarli Aethra li rilegge da revisora (controlla_caso) e
+# prova a risolverli conoscendo solo i sospettati e gli indizi veri: se qualcosa non torna o
+# non trova il colpevole, il caso si butta.
 CASI_AL_GIORNO = int(os.environ.get("CASI_AL_GIORNO", "4"))
 CASI_IN_CODA = int(os.environ.get("CASI_IN_CODA", "4"))  # oltre questi «da approvare» non se ne fanno altri
 TEMI_CASI = ["un museo di notte", "un treno per Venezia", "una villa sul lago", "un circo", "una nave da crociera",
@@ -144,11 +145,11 @@ TEMI_CASI = ["un museo di notte", "un treno per Venezia", "una villa sul lago", 
              "un hotel al mare", "uno studio di registrazione", "un mercato di Natale", "una gara di cucina"]
 
 
-def _testo_modello(prompt, massimo=2500, temperatura=0.8):
+def _testo_modello(prompt, massimo=7000, temperatura=0.8):
     r = A.http("POST", f"http://127.0.0.1:{A.PORTA}{A.STRADA_ENIGMI}", {
         "model": A.NOME, "messages": [{"role": "user", "content": prompt + " /no_think"}],
         "temperature": temperatura, "max_tokens": massimo,
-    }, attesa=900)
+    }, attesa=1800)
     t = r["choices"][0]["message"]["content"]
     return re.sub(r"<think>[\s\S]*?(</think>|$)", "", t).strip()
 
@@ -169,21 +170,50 @@ def _nomina(testo, nome):
     return len(n) >= 2 and re.search(r"(?<![a-zà-ÿ])" + re.escape(n) + r"(?![a-zà-ÿ])", (testo or "").lower()) is not None
 
 
-FORMATO_CASO = ('Rispondi SOLO con JSON {"titolo": "...", "intro": "...", "sospettati": [{"nome": "...", "ruolo": "..."}], '
+FORMATO_CASO = ('Rispondi SOLO con JSON {"piano": {"colpevole": "...", "come": "...", "perche": "...", "indizi_veri": ["..."], "piste_false": ["..."]}, '
+                '"titolo": "...", "intro": "...", "sospettati": [{"nome": "...", "ruolo": "..."}], '
                 '"colpevole": "...", "movente": "...", "moventi_falsi": ["...", "..."], "capitoli": [{"testo": "...", "parola": "...", '
                 '"aiuto": "...", "indizi": [{"testo": "...", "vero": true}]}], "finale": "..."}.')
 
+# Gialli lunghi (2/12/2026, richiesta di Andrei): 5 capitoli da 8-12 frasi, con un piano scritto prima
+# della storia, così anche in un racconto lungo indizi e colpevole restano coerenti.
 REGOLE_CASO = (
-    "Scrivi SOLO in italiano semplice, adatto a tutti (niente violenza esplicita, niente parole inglesi o di altre lingue, niente corsivi o simboli). "
-    "Prima decidi chi è il colpevole, perché l'ha fatto e quali indizi lo tradiscono; poi scrivi la storia. "
-    "Dai: un titolo; un'introduzione di due frasi sul mistero; 4 sospettati con nome italiano diverso e un ruolo breve; "
-    "il nome del colpevole (uno dei 4); il movente vero in una frase; 2 moventi falsi ma credibili. "
-    "Poi 4 capitoli in ordine. Ogni capitolo ha 3 frasi di racconto in cui UNA parola chiave (un sostantivo comune, diversa negli altri capitoli) "
-    "è sostituita da tre trattini bassi ___ una volta sola, la parola chiave, un aiuto breve su quella parola che non la contiene, "
-    "e 2 o 3 indizi: brevi osservazioni del detective, ognuna con \"vero\": true se porta davvero al colpevole, false se è una pista falsa che fa sospettare un altro. "
-    "In tutto almeno 4 indizi veri e 3 falsi. Nessun indizio vero contiene il nome del colpevole: solo insieme permettono di capire chi è, "
-    "e una persona attenta deve poterci arrivare. Le piste false devono essere credibili ma, guardando bene, non reggere. "
+    "Scrivi SOLO in italiano corretto e scorrevole, adatto a tutti (niente violenza esplicita, niente parole inglesi o di altre lingue, niente corsivi o simboli). "
+    "Prima fai il piano: chi è il colpevole, come ha fatto, perché, quali indizi lo tradiscono e quali piste false portano verso gli altri. Poi scrivi la storia seguendo il piano. "
+    "Dai: un titolo; un'introduzione di due o tre frasi sul mistero; 4 sospettati con nome e cognome italiani diversi e un ruolo breve (la vittima non è tra i sospettati); "
+    "il nome e cognome del colpevole (uno dei 4); il movente vero in una frase; 2 moventi falsi ma credibili. "
+    "Poi 5 capitoli in ordine. Ogni capitolo è lungo: da 8 a 12 frasi di racconto, con luoghi, orari, brevi dialoghi e dettagli che chi legge può ricordare. "
+    "In ogni capitolo UNA parola chiave (un sostantivo comune, diversa negli altri capitoli e che non compare altrove nel capitolo) è sostituita da tre trattini bassi ___ una volta sola; "
+    "dai la parola chiave e un aiuto breve su quella parola che non la contiene. "
+    "Ogni capitolo ha 2 o 3 indizi: brevi osservazioni del detective, ognuna con \"vero\": true se è un fatto che porta davvero al colpevole, "
+    "false se è una pista falsa che fa sospettare un altro. In tutto almeno 5 indizi veri e 4 falsi. "
+    "Nessun indizio nomina il colpevole: solo insieme permettono di capire chi è, e una persona attenta deve poterci arrivare. "
+    "Le piste false devono essere credibili ma, guardando bene, non reggere. La storia non rivela mai il colpevole: si ferma quando il detective riunisce tutti. "
     "Infine \"finale\": una o due frasi che uniscono gli indizi veri e indicano il colpevole senza nominarlo. ")
+
+# Autocontrollo del caso (2/12/2026): prima della prova «risolvilo da sola», Aethra rilegge il caso da revisora.
+REGOLE_CONTROLLO = (
+    "Sei la revisora dei gialli del Detective di AFFINITY e controlli un caso prima che arrivi ai giocatori. Regole: "
+    "1) gli indizi veri, presi insieme, indicano un solo sospettato, il colpevole; "
+    "2) nessun indizio nomina il colpevole; "
+    "3) ogni pista falsa fa sospettare qualcun altro e, guardando bene, non porta al colpevole; "
+    "4) il movente è coerente con la storia; "
+    "5) la storia non rivela il colpevole prima della fine; "
+    "6) in ogni capitolo la parola nascosta non compare altrove nel testo. ")
+
+
+def prompt_controllo(caso):
+    return (REGOLE_CONTROLLO + "Caso: " + json.dumps({k: caso[k] for k in ("titolo", "intro", "sospettati", "colpevole", "movente", "capitoli", "finale")}, ensure_ascii=False)
+            + '\nRispondi SOLO con JSON {"ok": true, "problemi": []} se il caso va bene, altrimenti {"ok": false, "problemi": ["...", "..."]} con ogni problema spiegato in una frase.')
+
+
+def controlla_caso(caso):
+    try:
+        j = _json_oggetto(_testo_modello(prompt_controllo(caso), massimo=500, temperatura=0.2)) or {}
+    except Exception as e:
+        log("Controllo del caso non riuscito:", e)
+        return None
+    return {"ok": j.get("ok") is True, "problemi": [str(x)[:200] for x in (j.get("problemi") or [])][:6]}
 
 
 def pulisci_caso(j, tema):
@@ -237,18 +267,24 @@ def pulisci_caso(j, tema):
     if not finale or _nomina(finale, colp):
         finale = "Messi insieme: " + "; ".join(i["testo"].rstrip(".!") for i in tutti if i["vero"]) + "."
     falsi = [s(m) for m in (j.get("moventi_falsi") or j.get("moventiFalsi") or []) if s(m) and s(m) != s(j.get("movente"))]
-    return {"titolo": s(j.get("titolo"))[:80], "intro": s(j.get("intro"))[:500], "tema": tema, "sospettati": sospettati[:5],
-            "colpevole": colp, "movente": s(j.get("movente"))[:300], "moventiFalsi": falsi[:2], "capitoli": capitoli[:5],
+    return {"titolo": s(j.get("titolo"))[:80], "intro": s(j.get("intro"))[:800], "tema": tema, "sospettati": sospettati[:5],
+            "colpevole": colp, "movente": s(j.get("movente"))[:300], "moventiFalsi": falsi[:2], "capitoli": capitoli[:6],
             "finale": finale}, None
 
 
-def verifica_caso(caso):
-    """Aethra fa la detective: conosce solo intro, sospettati e indizi veri. Deve trovare il colpevole."""
+def prompt_verifica(caso):
+    """La storia con le parole nascoste già svelate, i sospettati e SOLO gli indizi veri: niente soluzione."""
+    storia = "\n".join(c["testo"].replace("___", c["parola"]) if c.get("parola") else c["testo"] for c in caso["capitoli"])
     veri = [i["testo"] for c in caso["capitoli"] for i in c["indizi"] if i["vero"]]
-    prompt = ("Sei una detective. " + caso["intro"] + "\nSospettati: "
-              + "; ".join(f"{x['nome']} ({x['ruolo']})" for x in caso["sospettati"])
-              + "\nIndizi certi:\n" + "\n".join("- " + v for v in veri)
-              + '\nChi è il colpevole? Ragiona sugli indizi e rispondi SOLO con JSON {"colpevole": "nome", "perche": "una frase"}.')
+    return ("Sei una detective. " + caso["intro"] + "\nStoria:\n" + storia + "\nSospettati: "
+            + "; ".join(f"{x['nome']} ({x['ruolo']})" for x in caso["sospettati"])
+            + "\nIndizi certi:\n" + "\n".join("- " + v for v in veri)
+            + '\nChi è il colpevole? Ragiona sugli indizi e rispondi SOLO con JSON {"colpevole": "nome e cognome", "perche": "una frase"}.')
+
+
+def verifica_caso(caso):
+    """Aethra fa la detective: conosce la storia, i sospettati e solo gli indizi veri. Deve trovare il colpevole."""
+    prompt = prompt_verifica(caso)
     try:
         j = _json_oggetto(_testo_modello(prompt, massimo=300, temperatura=0.2)) or {}
     except Exception as e:
@@ -279,6 +315,10 @@ def scrivi_caso(tema, dati, prove=3):
             caso, motivo = None, f"risposta non valida ({e})"
         if not caso:
             log(f"Caso su «{tema}» scartato ({motivo}), prova {prova + 1}.")
+            continue
+        c = controlla_caso(caso)
+        if c and not c["ok"]:
+            log(f"Caso «{caso['titolo']}» scartato dall'autocontrollo: {'; '.join(c['problemi'])}")
             continue
         v = verifica_caso(caso)
         if v and not v["giusta"]:
@@ -338,6 +378,11 @@ def rivedi_casi():
             except Exception as e:
                 caso, motivo = None, str(e)
             if caso:
+                c = controlla_caso(caso)
+                if c and not c["ok"]:
+                    log(f"Riscrittura di «{v.get('titolo')}» non passa l'autocontrollo: {'; '.join(c['problemi'])}")
+                    caso = None
+                    continue
                 ver = verifica_caso(caso)
                 if ver and not ver["giusta"]:
                     caso = None

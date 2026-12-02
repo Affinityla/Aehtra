@@ -43,7 +43,9 @@ EPOCHE = int(os.environ.get("EPOCHE", "1"))
 PROVA = int(os.environ.get("PROVA", "0"))  # se >0: solo quel numero di passi, senza salvare
 ACCUMULO = int(os.environ.get("ACCUMULO", "4"))
 LR = float(os.environ.get("LR", "1e-4"))
-MAX_TOKEN = int(os.environ.get("MAX_TOKEN", "1024"))
+# 8192 dal 2/12/2026: i gialli lunghi del Detective (domanda + risposta) arrivano a 6 mila token;
+# con 1024 si perdeva tutta la domanda e metà della storia.
+MAX_TOKEN = int(os.environ.get("MAX_TOKEN", "8192"))
 PASSI_PER_ESEMPIO = 2
 random.seed(int(os.environ.get("SEME", "7")))
 
@@ -120,6 +122,9 @@ for i, es in enumerate(dati):
     tutto = prima + msgs[-1]["content"] + "<|im_end|>\n"
     ids_p = tok(prima, add_special_tokens=False)["input_ids"]
     ids = tok(tutto, add_special_tokens=False)["input_ids"]
+    if len(ids) - len(ids_p) > MAX_TOKEN - 64:  # risposta più lunga del massimo: tagliarla insegnerebbe storie monche
+        print(f"esempio {i} saltato: risposta di {len(ids) - len(ids_p)} token", flush=True)
+        continue
     if len(ids) > MAX_TOKEN:  # si taglia l'inizio della domanda, mai la risposta
         taglio = len(ids) - MAX_TOKEN
         ids, ids_p = ids[taglio:], ids_p[taglio:]

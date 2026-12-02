@@ -938,7 +938,8 @@ def crea_enigmi(id_modello, richiesta=None):
         prompt = (
             "Sei Aethra, l'autrice degli enigmi di AFFINITY. Crea 3 enigmi in italiano sul tema «" + tema + "».\n"
             "Ogni enigma: una parola sola, senza articolo (qualsiasi parola: anche nomi di luoghi, persone, opere, marchi) e 5 indizi. "
-            "Gli indizi vanno dal più vago al più preciso: il primo è generico, l'ultimo è quasi una definizione. "
+            "Gli indizi vanno dal più vago al più preciso: il primo è un'immagine o una sensazione (mai una categoria come «è un animale» o «ha a che fare con la cucina»), l'ultimo è quasi una definizione. "
+            "Ogni indizio aggiunge un'informazione nuova e restringe il campo: niente indizi che dicono la stessa cosa con altre parole. "
             "Sono frasi da enigma eleganti, mai etichette (niente «Categoria:», «Definizione:», «Spesso compare con»). "
             "Nessun indizio contiene la parola o una sua parte.\n"
             "Esempi dello stile:\n" + json.dumps(ESEMPI, ensure_ascii=False) + "\n"
