@@ -8,6 +8,8 @@ import hashlib, io, json, os, sys, tarfile, time, urllib.request
 SERVER = os.environ.get("AFFINITY_URL", "https://aehtra.giveme1m.it")
 TOKEN = os.environ.get("AFFINITY_TOKEN", "")
 A = os.environ.get("ADATTATORE", os.environ.get("AEHTRA_DIR", "/workspace/aehtra") + "/adattatore")
+# 2/12/2026: ADATTATORE_C=affinity -> l'adattatore degli enigmi di AFFINITY, salvato a parte sul server
+SCOMPARTO = os.environ.get("ADATTATORE_C", "")
 PEZZO = 120000  # sotto il limite di 128 KiB per valore dello storage del Durable Object
 
 
@@ -18,7 +20,8 @@ def http(metodo, coda, dati=None, attesa=120):
     ultimo = None
     for prova in range(4):
         try:
-            rq = urllib.request.Request(SERVER + "/api/aehtra/adattatore" + coda, data=dati, headers=h, method=metodo)
+            q = coda + (("&" if "?" in coda else "?") + "c=" + SCOMPARTO if SCOMPARTO else "")
+            rq = urllib.request.Request(SERVER + "/api/aehtra/adattatore" + q, data=dati, headers=h, method=metodo)
             return urllib.request.urlopen(rq, timeout=attesa).read()
         except Exception as e:
             ultimo = e
@@ -73,6 +76,8 @@ def scarica():
 def salva_hf(nota=""):
     """Secondo backup su Hugging Face (repo privata), se nel pod ci sono HF_TOKEN
     con permesso di scrittura e AEHTRA_HF_REPO (es. nomeutente/aehtra-adattatore)."""
+    if SCOMPARTO:
+        return  # il backup su Hugging Face è solo per l'adattatore della chat
     tok, repo = os.environ.get("HF_TOKEN", ""), os.environ.get("AEHTRA_HF_REPO", "")
     if not tok or not repo:
         print("Backup su Hugging Face saltato: mancano HF_TOKEN o AEHTRA_HF_REPO nel pod.", flush=True)

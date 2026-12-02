@@ -70,6 +70,9 @@ python3 -c "import transformers, accelerate, bitsandbytes, peft, sentencepiece" 
 ) >> /workspace/aehtra/vllm_installa.log 2>&1 &
 # Su un pod nuovo si riprende dal server principale quello che Aehtra ha imparato.
 python3 aehtra_adattatore.py scarica >> /workspace/aehtra/avvio.log 2>&1
+# 2/12/2026: anche quello degli enigmi di AFFINITY (salvato a parte), se sul server c'è
+mkdir -p /workspace/aehtra/adattatori
+ADATTATORE=/workspace/aehtra/adattatori/affinity ADATTATORE_C=affinity python3 aehtra_adattatore.py scarica >> /workspace/aehtra/avvio.log 2>&1
 # Enigmi di AFFINITY (2/12/2026): servizio a parte, con registro suo. Aspetta da solo che
 # Aethra sia pronta; se si ferma per un errore riparte dopo un minuto. Con ENIGMI_SEPARATI=0
 # esce subito e gli enigmi tornano dentro aehtra_avvio.py come prima.
