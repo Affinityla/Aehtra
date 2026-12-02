@@ -6,7 +6,13 @@ UA="Mozilla/5.0 (X11; Linux x86_64) AehtraPod/1.0"
 # Due adattatori (2/12/2026): BERSAGLIO=aethra (chat, predefinito) o BERSAGLIO=affinity (enigmi del gioco).
 # Ognuno ha i suoi file (quelli caricati come «Regista di AFFINITY» vanno solo ad affinity), la sua
 # cartella di lavoro, il suo esame e il suo adattatore; la chat non viene mai toccata da un lotto affinity.
-BERSAGLIO=${BERSAGLIO:-aethra}; export BERSAGLIO
+BERSAGLIO=${BERSAGLIO:-aethra}
+# 3/12/2026: «Fai solo l'esame» dall'app: il cervello da esaminare (aethra o affinity) lo dice il server
+if [ "$SOLO_ESAME" = "1" ]; then
+  SCELTO=$(curl -s -m 15 -A "$UA" "$S/api/aehtra/esame-bersaglio?k=$(python3 -c 'import os,urllib.parse;print(urllib.parse.quote(os.environ.get("AFFINITY_TOKEN","")))')" 2>/dev/null)
+  [ "$SCELTO" = "affinity" ] || [ "$SCELTO" = "aethra" ] && BERSAGLIO=$SCELTO
+fi
+export BERSAGLIO
 [ "$BERSAGLIO" = "affinity" ] && D=$B/lotto_affinity
 ETI=""; [ "$BERSAGLIO" = "affinity" ] && ETI="[AFFINITY] "
 mkdir -p $D; cd $B/script

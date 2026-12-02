@@ -349,23 +349,25 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
   }
 
   Future<void> _soloEsame() async {
-    final ok = await showDialog<bool>(
+    // 3/12/2026: si sceglie quale cervello esaminare (prima partiva sempre Aethra)
+    final c = await showDialog<String>(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Fare solo l\'esame?'),
-        content: const Text('Aethra risponde alle domande dell\'esame così com\'è adesso: niente addestramento, '
-            'l\'adattatore non si tocca. Dura qualche minuto e la chat resta attiva. Il risultato compare in «Com\'è andata».'),
+        content: const Text('Risponde alle domande dell\'esame così com\'è adesso: niente addestramento, l\'adattatore non si tocca. '
+            'Dura qualche minuto e la chat resta attiva. Il risultato compare in «Com\'è andata».\n\nQuale cervello vuoi esaminare?'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annulla')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Fai l\'esame')),
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Annulla')),
+          OutlinedButton(onPressed: () => Navigator.pop(c, 'affinity'), child: const Text('AFFINITY')),
+          FilledButton(onPressed: () => Navigator.pop(c, 'aethra'), child: const Text('Aethra')),
         ],
       ),
     );
-    if (ok != true) return;
+    if (c == null) return;
     try {
-      final r = await _http.post(_u('/api/aehtra/esame-adesso')).timeout(const Duration(seconds: 40));
+      final r = await _http.post(_u('/api/aehtra/esame-adesso', {'c': c})).timeout(const Duration(seconds: 40));
       final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
-      _avviso(j['ok'] == true ? 'Esame partito: il risultato compare qui sotto.' : (j['errore']?.toString() ?? 'Non è partito.'));
+      _avviso(j['ok'] == true ? 'Esame di ${c == 'affinity' ? 'AFFINITY' : 'Aethra'} partito: il risultato compare qui sotto.' : (j['errore']?.toString() ?? 'Non è partito.'));
     } catch (_) {
       _avviso('Il server non risponde.');
     }

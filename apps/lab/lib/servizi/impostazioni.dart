@@ -2,7 +2,7 @@ import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/services.dart';
 
 /// Versione dell'app mostrata nella schermata «Novità».
-const kVersioneApp = '0.18.26';
+const kVersioneApp = '0.18.27';
 
 /// Le novità di questa versione (schermata «Novità», una volta sola per versione).
 /// REGOLA (Andrei, 2/12/2026): in [kNovita] solo novità del chatbot, cioè cose che
@@ -14,7 +14,8 @@ const kNovita = <String>[];
 // Novità di sistema (pannello admin, pod, addestramento, costi): le vede solo l'admin,
 // nello stesso pannello, sotto quelle della chat (2/12/2026, richiesta di Andrei).
 const kNovitaAdmin = <String>[
-  'Sicurezza: nei messaggi d\'errore la chiave admin non compare più (prima si vedeva per intero nell\'indirizzo).',
+  '«Fai solo l\'esame» chiede quale cervello esaminare: Aethra o AFFINITY.',
+  'Sicurezza: nei messaggi d\'errore la chiave admin non compare più.',
 ];
 
 /// Le novità da mostrare: per l'admin anche quelle di sistema.
