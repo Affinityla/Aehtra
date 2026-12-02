@@ -86,11 +86,16 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
 
   // ---------------- caricamento ----------------
   Future<void> _carica() async {
-    final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: const ['jsonl', 'zip'], withData: true, allowMultiple: true);
+    // 2/12/2026: su iPhone l'estensione .jsonl non è un tipo conosciuto, e con il filtro per
+    // estensione i file restavano grigi. Si lascia scegliere qualsiasi file e si filtra dopo.
+    final r = await FilePicker.platform.pickFiles(type: FileType.any, withData: true, allowMultiple: true);
     if (r == null || r.files.isEmpty) return;
+    final scartati = r.files.where((f) => !RegExp(r'\.(jsonl|zip|txt|json)$', caseSensitive: false).hasMatch(f.name)).map((f) => f.name).toList();
+    if (scartati.length == r.files.length) return _avviso('Scegli file .jsonl o .zip (ignorati: ${scartati.join(', ')}).');
     // da uno .zip si prendono tutti i .jsonl che contiene
     final daMandare = <MapEntry<String, String>>[];
     for (final f in r.files) {
+      if (scartati.contains(f.name)) continue;
       final b = f.bytes;
       if (b == null) continue;
       if (f.name.toLowerCase().endsWith('.zip')) {
