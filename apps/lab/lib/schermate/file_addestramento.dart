@@ -105,13 +105,21 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
     }
     if (daMandare.isEmpty) return _avviso('Nessun file .jsonl trovato.');
     if (!mounted) return;
-    final scelta = await _chiediIdentita(daMandare.length);
+    // 2/12/2026: prima si sceglie il cervello (Aethra o AFFINITY), poi il tipo di file
+    final cervello = await _chiediCervello(daMandare.length);
+    if (cervello == null || !mounted) return;
+    final scelta = cervello == 'affinity' ? await _chiediTipoAffinity(daMandare.length) : await _chiediIdentita(daMandare.length);
     if (scelta == null) return;
     setState(() => _invio = true);
     final rapporti = <Map<String, dynamic>>[];
     for (final f in daMandare) {
       try {
-        final q = scelta == 'esame' ? {'nome': f.key, 'tipo': 'esame'} : {'nome': f.key, 'identita': scelta};
+        // l'esame di AFFINITY si riconosce dal nome (il lotto lo cerca così): «affinity_…»;
+        // un esame di Aethra non deve contenere «affinity» nel nome, se no finirebbe all'altro cervello
+        final nomeEsame = cervello == 'affinity'
+            ? (f.key.toLowerCase().contains('affinity') ? f.key : 'affinity_${f.key}')
+            : f.key.replaceAll(RegExp('affinity', caseSensitive: false), 'gioco');
+        final q = scelta == 'esame' ? {'nome': nomeEsame, 'tipo': 'esame'} : {'nome': f.key, 'identita': scelta};
         final res = await _http
             .post(_u('/api/aehtra/dati-carica', q), headers: const {'content-type': 'application/x-ndjson; charset=utf-8'}, body: utf8.encode(f.value))
             .timeout(const Duration(seconds: 90));
@@ -128,14 +136,37 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
     await showDialog<void>(context: context, builder: (_) => _DialogoRapporti(rapporti));
   }
 
+  Future<String?> _chiediCervello(int n) => showDialog<String>(
+        context: context,
+        builder: (c) => SimpleDialog(
+          backgroundColor: kCarta,
+          title: Text(n == 1 ? 'Per chi è questo file?' : 'Per chi sono questi file? ($n)', style: const TextStyle(color: kOro)),
+          children: [
+            _opzione(c, 'aethra', 'Aethra (chat)', 'L\'adattatore della chat di tutti i giorni'),
+            _opzione(c, 'affinity', 'AFFINITY (enigmi)', 'L\'adattatore che crea e corregge gli enigmi del gioco: la chat non viene toccata'),
+          ],
+        ),
+      );
+
+  Future<String?> _chiediTipoAffinity(int n) => showDialog<String>(
+        context: context,
+        builder: (c) => SimpleDialog(
+          backgroundColor: kCarta,
+          title: Text(n == 1 ? 'AFFINITY: che file è?' : 'AFFINITY: che file sono? ($n)', style: const TextStyle(color: kOro)),
+          children: [
+            _opzione(c, 'affinity', 'Addestramento', 'Esempi di enigmi da imparare (crea, correggi, classifica, difficoltà…)'),
+            _opzione(c, 'esame', 'È un esame (non si addestra)', 'Enigmi da indovinare, usati solo per misurare l\'adattatore AFFINITY prima e dopo'),
+          ],
+        ),
+      );
+
   Future<String?> _chiediIdentita(int n) => showDialog<String>(
         context: context,
         builder: (c) => SimpleDialog(
           backgroundColor: kCarta,
-          title: Text(n == 1 ? 'Che file è?' : 'Che file sono? ($n)', style: const TextStyle(color: kOro)),
+          title: Text(n == 1 ? 'Aethra: che file è?' : 'Aethra: che file sono? ($n)', style: const TextStyle(color: kOro)),
           children: [
             _opzione(c, 'quotidiana', 'Uso quotidiano (consigliato)', 'Aethra come IA di tutti i giorni: scrivere, studiare, conti, vita quotidiana'),
-            _opzione(c, 'affinity', 'Regista di AFFINITY', 'Enigmi, personaggi, difficoltà: Aethra dentro il gioco'),
             _opzione(c, 'originale', 'Lascia il messaggio di sistema', 'Tiene quello del file, togliendo solo il nome del creatore'),
             _opzione(c, 'esame', 'È un esame (non si addestra)', 'Domande con la risposta attesa, usate solo per misurare Aethra prima e dopo'),
           ],
@@ -262,7 +293,7 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
       margin: const EdgeInsets.symmetric(vertical: 4),
       child: ExpansionTile(
         title: Text(f['nome']?.toString() ?? '', style: const TextStyle(fontSize: 14)),
-        subtitle: Text('${f['esempi']} esempi${nTolte > 0 ? ' · $nTolte righe tolte' : ''} · ${_identita(f['identita'])}',
+        subtitle: Text('${f['esempi']} esempi${nTolte > 0 ? ' · $nTolte righe tolte' : ''} · ${_identita(f['identita'])} · ${_cervello(f)}',
             style: const TextStyle(fontSize: 12, color: Colors.white60)),
         trailing: Text(stato, style: TextStyle(color: _colori[stato] ?? Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
         childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
@@ -278,6 +309,12 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
         ],
       ),
     );
+  }
+
+  /// A quale adattatore va il file: AFFINITY se è «regista di AFFINITY» o un esame con «affinity» nel nome.
+  String _cervello(Map f) {
+    final aff = f['identita'] == 'affinity' || (f['identita'] == 'esame' && '${f['nome']}'.toLowerCase().contains('affinity'));
+    return aff ? '→ AFFINITY' : '→ Aethra';
   }
 
   String _identita(dynamic v) => switch (v) {

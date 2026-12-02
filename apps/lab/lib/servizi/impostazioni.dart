@@ -2,10 +2,11 @@ import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/services.dart';
 
 /// Versione dell'app mostrata nella schermata «Novità».
-const kVersioneApp = '0.18.5';
+const kVersioneApp = '0.18.6';
 
 /// Le novità di questa versione (schermata «Novità», una volta per versione).
 const kNovita = <String>[
+  'File d\'addestramento: scegli se vanno ad Aethra (chat) o ad AFFINITY (enigmi); l\'elenco mostra la destinazione di ogni file.',
   'Costi: tasto «Aggiungi saldo su RunPod» che apre la pagina per ricaricare.',
   'Scheda Pod: elenco dei pod a tendina, con filtri per costo e capacità (anche per comprarne uno), e il saldo RunPod nei costi.',
   'Pannello admin, scheda Pod: puoi comprare un pod nuovo (scegli la GPU col prezzo) ed eliminare quelli spenti che non usi.',
