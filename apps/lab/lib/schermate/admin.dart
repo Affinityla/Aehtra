@@ -61,6 +61,12 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   bool _riavviando = false;
   List<Map<String, dynamic>>? _podElenco;
   String? _podElencoErrore;
+  // Elenco pod a tendina con filtri (2/12/2026): chiuso di base, si apre col tocco sul titolo.
+  bool _podAperto = false;
+  String _podOrdine = 'costo'; // 'costo' (dal più economico) o 'vram' (dalla più capiente)
+  int _podVramMin = 0; // GB: 0 = tutte
+  int _podCostoMax = 0; // centesimi di $/h: 0 = nessun limite
+  Map<String, dynamic>? _saldo;
 
   @override
   void dispose() {
@@ -139,7 +145,9 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   /// disponibili arrivano già per primi dal server.
   Future<void> _caricaPod() async {
     final j = await _getAdmin('/api/aehtra/pod-elenco');
+    final saldo = await _getAdmin('/api/aehtra/pod-saldo');
     if (!mounted) return;
+    if (saldo.containsKey('saldo')) _saldo = saldo;
     final lista = (j['pods'] as List?)?.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
     setState(() {
       if (lista != null) {
@@ -1078,6 +1086,12 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     }
   }
 
+  String _durata(double ore) {
+    if (ore >= 48) return 'circa ${(ore / 24).toStringAsFixed(0)} giorni (${ore.toStringAsFixed(0)} h)';
+    if (ore >= 1) return 'circa ${ore.toStringAsFixed(1)} ore';
+    return 'meno di un\'ora (${(ore * 60).toStringAsFixed(0)} min)';
+  }
+
   Widget _titolo(String t, {Widget? extra}) => Padding(
         padding: const EdgeInsets.only(top: 14, bottom: 6),
         child: Row(children: [
@@ -1217,7 +1231,13 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       context: context,
       backgroundColor: kCarta,
       isScrollControlled: true,
-      builder: (ctx) => SafeArea(
+      builder: (ctx) => StatefulBuilder(builder: (ctx, aggiornaFoglio) {
+        void aggiorna(VoidCallback f) {
+          aggiornaFoglio(f);
+          if (mounted) setState(() {});
+        }
+        final visibili = _filtraPod(gpu, costo: 'prezzoOra');
+        return SafeArea(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.75),
           child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(16), children: [
@@ -1225,8 +1245,15 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
             const SizedBox(height: 4),
             Text('Copia le impostazioni di «${modello['nome']}». Prezzi all\'ora, dal più basso.',
                 style: const TextStyle(color: Colors.white60, fontSize: 12)),
-            const SizedBox(height: 10),
-            for (final g in gpu)
+            const SizedBox(height: 8),
+            _barraFiltriPod(aggiorna),
+            const SizedBox(height: 6),
+            if (visibili.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Text('Nessuna GPU con questi filtri.', style: TextStyle(color: Colors.white60, fontSize: 13)),
+              ),
+            for (final g in visibili)
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text('${g['nome']} · ${g['vramGb'] ?? '?'} GB', style: const TextStyle(color: Colors.white, fontSize: 14)),
@@ -1238,7 +1265,8 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
               ),
           ]),
         ),
-      ),
+      );
+      }),
     );
     if (scelta == null || !mounted) return;
     final prezzo = scelta['prezzoOra'] != null ? '\$${(scelta['prezzoOra'] as num).toStringAsFixed(2)} all\'ora' : 'la tariffa di RunPod';
@@ -1312,6 +1340,55 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     _avviso(stato == 200 && r['ok'] == true ? 'Pod «$nome» eliminato.' : ((r['errore'] as String?) ?? 'Non riuscito (errore $stato).'));
     await _caricaPod();
   }
+
+  /// Filtri comuni all'elenco dei pod e alle GPU da comprare: capacità minima, costo massimo, ordine.
+  List<Map<String, dynamic>> _filtraPod(List<Map<String, dynamic>> l, {String vram = 'vramGb', String costo = 'costo'}) {
+    final out = l.where((p) {
+      final v = (p[vram] as num?)?.toDouble();
+      final c = (p[costo] as num?)?.toDouble();
+      if (_podVramMin > 0 && (v == null || v < _podVramMin)) return false;
+      if (_podCostoMax > 0 && c != null && c > _podCostoMax / 100) return false;
+      return true;
+    }).toList();
+    int cmpNull(num? a, num? b, bool crescente) {
+      if (a == null && b == null) return 0;
+      if (a == null) return 1;
+      if (b == null) return -1;
+      return crescente ? a.compareTo(b) : b.compareTo(a);
+    }
+    out.sort((a, b) {
+      // il pod in uso resta sempre in cima
+      if (a['inUso'] == true) return -1;
+      if (b['inUso'] == true) return 1;
+      return _podOrdine == 'vram'
+          ? cmpNull(a[vram] as num?, b[vram] as num?, false)
+          : cmpNull(a[costo] as num?, b[costo] as num?, true);
+    });
+    return out;
+  }
+
+  Widget _menuFiltro<T>(String etichetta, T valore, Map<T, String> scelte, ValueChanged<T> cambia) => Row(mainAxisSize: MainAxisSize.min, children: [
+        Text('$etichetta ', style: TextStyle(color: _cTesto60, fontSize: 12)),
+        DropdownButton<T>(
+          value: valore,
+          isDense: true,
+          dropdownColor: _chiaro ? const Color(0xFFEDE6D6) : kBarra,
+          underline: const SizedBox.shrink(),
+          style: const TextStyle(color: kOro, fontSize: 12, fontWeight: FontWeight.w700),
+          items: [for (final e in scelte.entries) DropdownMenuItem<T>(value: e.key, child: Text(e.value))],
+          onChanged: (v) {
+            if (v != null) cambia(v);
+          },
+        ),
+      ]);
+
+  Widget _barraFiltriPod(void Function(VoidCallback) aggiorna) => Wrap(spacing: 14, runSpacing: 4, children: [
+        _menuFiltro<String>('Ordina:', _podOrdine, const {'costo': 'costo ↑', 'vram': 'capacità ↓'}, (v) => aggiorna(() => _podOrdine = v)),
+        _menuFiltro<int>('VRAM:', _podVramMin, const {0: 'tutte', 16: '≥ 16 GB', 24: '≥ 24 GB', 40: '≥ 40 GB', 80: '≥ 80 GB'},
+            (v) => aggiorna(() => _podVramMin = v)),
+        _menuFiltro<int>('Costo:', _podCostoMax, const {0: 'qualsiasi', 30: '≤ \$0.30/h', 50: '≤ \$0.50/h', 80: '≤ \$0.80/h', 150: '≤ \$1.50/h'},
+            (v) => aggiorna(() => _podCostoMax = v)),
+      ]);
 
   Future<void> _scegliPod(Map<String, dynamic> p) async {
     final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
@@ -1468,7 +1545,18 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         ),
 
       // ── 2. I pod dell'account ──
-      _titolo('I tuoi pod${elenco != null ? ' ($disponibili disponibili su ${elenco.length})' : ''}'),
+      InkWell(
+        onTap: () => setState(() => _podAperto = !_podAperto),
+        child: _titolo(
+          'I tuoi pod${elenco != null ? ' ($disponibili disponibili su ${elenco.length})' : ''}',
+          extra: Icon(_podAperto ? Icons.expand_less : Icons.expand_more, color: kOro),
+        ),
+      ),
+      if (!_podAperto && elenco != null && elenco.any((p) => p['inUso'] == true))
+        _podRiga(elenco.firstWhere((p) => p['inUso'] == true)),
+      if (!_podAperto && elenco != null && elenco.isNotEmpty)
+        Text('Tocca il titolo per vedere tutti i pod, filtrarli e ordinarli.', style: TextStyle(color: _cTesto38, fontSize: 11)),
+      if (_podAperto) ...[
       if (_podElencoErrore != null)
         Padding(
           padding: const EdgeInsets.only(bottom: 6),
@@ -1479,10 +1567,15 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       else if (elenco != null && elenco.isEmpty)
         Text('Nessun pod sull\'account RunPod.', style: TextStyle(color: _cTesto60, fontSize: 13))
       else if (elenco != null) ...[
-        for (final p in elenco) _podRiga(p),
-        Text('I disponibili (con una GPU assegnata) sono in cima. Tocca un pod per usarlo per Aethra: «Accendi» parte da quello. '
+        _barraFiltriPod(setState),
+        const SizedBox(height: 6),
+        if (_filtraPod(elenco).isEmpty)
+          Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text('Nessun pod con questi filtri.', style: TextStyle(color: _cTesto60, fontSize: 13))),
+        for (final p in _filtraPod(elenco)) _podRiga(p),
+        Text('Il pod in uso resta in cima. Tocca un pod per usarlo per Aethra: «Accendi» parte da quello. '
             'Il cestino elimina un pod spento che non è in uso.',
             style: TextStyle(color: _cTesto38, fontSize: 11)),
+      ],
       ],
       Padding(
         padding: const EdgeInsets.only(top: 8),
@@ -1498,6 +1591,22 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
 
       // ── 3. Costi ──
       _titolo('Costi'),
+      if (_saldo != null) ...[
+        _riga('Saldo RunPod disponibile', (_saldo!['saldo'] as num?) != null ? '\$${(_saldo!['saldo'] as num).toStringAsFixed(2)}' : '—'),
+        if ((_saldo!['spesaOra'] as num?) != null && (_saldo!['spesaOra'] as num) > 0)
+          _riga('Spesa adesso (pod accesi)', '\$${(_saldo!['spesaOra'] as num).toStringAsFixed(2)}/h'),
+        if ((_saldo!['oreRimaste'] as num?) != null)
+          _riga('Il saldo basta ancora per', _durata((_saldo!['oreRimaste'] as num).toDouble())),
+        if ((_saldo!['saldo'] as num?) != null && (_saldo!['saldo'] as num) < 5)
+          const Padding(
+            padding: EdgeInsets.only(top: 2, bottom: 4),
+            child: Text('⚠️ Saldo basso: ricarica su RunPod, altrimenti i pod si spengono.', style: TextStyle(color: Colors.orangeAccent, fontSize: 12)),
+          ),
+      ] else
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Text('Saldo RunPod non letto (serve la chiave admin).', style: TextStyle(color: _cTesto38, fontSize: 11)),
+        ),
       // La tariffa arriva da sola dal pod acceso (campo "cost" di RunPod):
       // niente più da inserire a mano (30/11/2026, richiesta di Andrei).
       if (tariffaOraria <= 0)

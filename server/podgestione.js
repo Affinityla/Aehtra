@@ -9,7 +9,7 @@
 import { gql } from "./runpod.js";
 import { COMANDO_AVVIO_POD, idPodDaUrl } from "./pod.js";
 
-const ROTTE = new Set(["/api/aehtra/pod-offerte", "/api/aehtra/pod-crea", "/api/aehtra/pod-elimina"]);
+const ROTTE = new Set(["/api/aehtra/pod-saldo", "/api/aehtra/pod-offerte", "/api/aehtra/pod-crea", "/api/aehtra/pod-elimina"]);
 export const rottaGestionePod = (percorso) => ROTTE.has(percorso);
 
 const J = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { "content-type": "application/json" } });
@@ -30,6 +30,7 @@ export async function gestionePod(req, env, percorso) {
   let corpo = {};
   if (req.method === "POST") { try { corpo = JSON.parse((await req.text()) || "{}"); } catch (e) { return J({ errore: "json" }, 400); } }
   try {
+    if (percorso === "/api/aehtra/pod-saldo") return J(await saldo(chiave));
     if (percorso === "/api/aehtra/pod-offerte") return J(await offerte(chiave, u.searchParams.get("cloud")));
     if (percorso === "/api/aehtra/pod-crea" && req.method === "POST") return await crea(chiave, corpo);
     if (percorso === "/api/aehtra/pod-elimina" && req.method === "POST") return await elimina(chiave, corpo, await podInUso(env));
@@ -37,6 +38,23 @@ export async function gestionePod(req, env, percorso) {
     return J({ errore: String((e && e.message) || e).slice(0, 400) }, 502);
   }
   return J({ errore: "metodo" }, 405);
+}
+
+// Saldo dell'account RunPod (credito residuo) e spesa all'ora dei pod accesi in questo momento.
+async function saldo(chiave) {
+  let m;
+  try {
+    m = (await gql(chiama, chiave, "query { myself { clientBalance currentSpendPerHr spendLimit } }")).myself || {};
+  } catch (e) {
+    m = (await gql(chiama, chiave, "query { myself { clientBalance } }")).myself || {};
+  }
+  const sal = Number(m.clientBalance), ora = Number(m.currentSpendPerHr);
+  return {
+    saldo: Number.isFinite(sal) ? sal : null,
+    spesaOra: Number.isFinite(ora) ? ora : null,
+    oreRimaste: Number.isFinite(sal) && ora > 0 ? sal / ora : null,
+    limiteSpesa: Number(m.spendLimit) > 0 ? Number(m.spendLimit) : null,
+  };
 }
 
 async function offerte(chiave, cloud) {
