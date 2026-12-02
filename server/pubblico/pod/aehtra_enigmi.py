@@ -340,10 +340,10 @@ def casi_dal_server():
 
 def crea_casi():
     """Un caso per giro, finché la coda «da approvare» è corta e non si è superata la quota del giorno."""
-    if A.enigmi_in_pausa():
-        return 0
     dati = casi_dal_server()
     if dati is None:
+        return 0
+    if dati.get("pausa"):  # interruttore «Produzione casi» nel pannello admin (separato da quello degli enigmi)
         return 0
     oggi = time.strftime("%Y-%m-%d")
     st = leggi_stato().get("casi_oggi") or {}
