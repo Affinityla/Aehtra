@@ -1337,7 +1337,37 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
               'L\'adattatore di Aethra resta salvato sul server. Non si può annullare.\n\nScrivi il nome del pod per confermare:',
               style: const TextStyle(color: Colors.white70, fontSize: 13),
             ),
-            TextField(controller: ctl, autofocus: true, onChanged: (_) => aggiorna(() {}), style: const TextStyle(color: Colors.white)),
+            // 2/12/2026: i nomi sono lunghi; si copia con un tocco e si incolla nel campo
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(child: SelectableText(nome, style: const TextStyle(color: kOro, fontSize: 13, fontWeight: FontWeight.w600))),
+              TextButton.icon(
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: nome));
+                  if (ctx.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nome copiato'), duration: Duration(seconds: 1)));
+                },
+                icon: const Icon(Icons.copy, size: 16, color: kOro),
+                label: const Text('Copia nome', style: TextStyle(color: kOro, fontSize: 12)),
+              ),
+            ]),
+            TextField(
+              controller: ctl,
+              autofocus: true,
+              onChanged: (_) => aggiorna(() {}),
+              style: const TextStyle(color: Colors.white),
+              decoration: InputDecoration(
+                hintText: 'nome del pod',
+                suffixIcon: IconButton(
+                  tooltip: 'Incolla',
+                  icon: const Icon(Icons.content_paste, size: 18),
+                  onPressed: () async {
+                    final d = await Clipboard.getData(Clipboard.kTextPlain);
+                    ctl.text = (d?.text ?? '').trim();
+                    aggiorna(() {});
+                  },
+                ),
+              ),
+            ),
           ]),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
