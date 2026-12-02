@@ -430,7 +430,7 @@ class _ChatPageState extends State<ChatPage> {
     if (!mounted) return;
     setState(() {
       _msgs.removeWhere((x) => x.pensa || x.inDiretta);
-      _msgs.add(Msg.daRisposta(r, domanda));
+      _msgs.add(Msg.daRisposta(r, domanda, admin: _admin));
       _occupata = false;
       if (r.motivo != null && r.motivo!.contains('internet')) _offline = true;
     });
@@ -483,6 +483,7 @@ class _ChatPageState extends State<ChatPage> {
       t.cancel();
       if (!mounted) return;
       setState(() => _risveglio = false);
+      if (!_admin) return; // che fosse spenta lo sa solo l'admin
       _vibra('media');
       final q = _domandaInSospeso;
       _avviso('Aethra è sveglia e pronta.',
@@ -866,9 +867,12 @@ class _ChatPageState extends State<ChatPage> {
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Text('Aethra', style: TextStyle(color: t.testo, fontSize: 19, fontWeight: FontWeight.w600)),
             const SizedBox(width: 8),
-            Container(width: 7, height: 7, decoration: BoxDecoration(color: _coloreStato, shape: BoxShape.circle)),
-            const SizedBox(width: 6),
-            _iconaConnessione(),
+            // accesa/spenta e connessione al modello: solo l'admin (2/12/2026)
+            if (_admin) ...[
+              Container(width: 7, height: 7, decoration: BoxDecoration(color: _coloreStato, shape: BoxShape.circle)),
+              const SizedBox(width: 6),
+              _iconaConnessione(),
+            ],
             if (_aehtra?.prova ?? false) ...[
               const SizedBox(width: 6),
               Container(
@@ -937,7 +941,7 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ),
           ),
-          if (_risveglio) _bannerRisveglio(),
+          if (_risveglio && _admin) _bannerRisveglio(),
           if (_offline && !_risveglio) _bannerOffline(),
           if (_admin) _pulsantiAdmin(),
           KeyedSubtree(

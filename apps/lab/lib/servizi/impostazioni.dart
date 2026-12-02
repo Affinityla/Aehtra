@@ -2,7 +2,7 @@ import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/services.dart';
 
 /// Versione dell'app mostrata nella schermata «Novità».
-const kVersioneApp = '0.18.19';
+const kVersioneApp = '0.18.20';
 
 /// Le novità di questa versione (schermata «Novità», una volta sola per versione).
 /// REGOLA (Andrei, 2/12/2026): in [kNovita] solo novità del chatbot, cioè cose che
@@ -18,6 +18,9 @@ const kNovita = <String>[
 // Novità di sistema (pannello admin, pod, addestramento, costi): le vede solo l'admin,
 // nello stesso pannello, sotto quelle della chat (2/12/2026, richiesta di Andrei).
 const kNovitaAdmin = <String>[
+  'File d\'addestramento: tenendo premuto un file compaiono i tasti (elimina, approva, segna già addestrato).',
+  'Menu dei tre puntini: «Pannello admin» in cima.',
+  'Chi non è admin non vede più se Aethra è accesa o spenta, né gli errori del server o «ti dico ciò che ricordo»: vede solo la risposta.',
   'Addestramento: tasto «Fai solo l\'esame» per misurare Aethra senza addestrarla; il voto compare in «Com\'è andata».',
   'File d\'addestramento: la freccia accanto allo stato ricorda che toccando il file compaiono i tasti; nuovo tasto «Segna già addestrato».',
   'Pod: nuova strada /v1/audio/speech/flusso per la voce a pezzetti (serve riavviare il pod perché la prenda).',

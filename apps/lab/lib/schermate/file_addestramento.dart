@@ -5,6 +5,7 @@ import 'package:aehtra_core/aehtra_core.dart';
 import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../tema.dart';
@@ -395,7 +396,10 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
     return Card(
       color: kCarta,
       margin: const EdgeInsets.symmetric(vertical: 4),
-      child: ExpansionTile(
+      // 2/12/2026: tenendo premuto il file compaiono subito i tasti (elimina compreso)
+      child: GestureDetector(
+        onLongPress: () => _menuFile(f),
+        child: ExpansionTile(
         title: Text(f['nome']?.toString() ?? '', style: const TextStyle(fontSize: 14)),
         subtitle: Text('${f['esempi']} esempi${nTolte > 0 ? ' · $nTolte righe tolte' : ''} · ${_identita(f['identita'])} · ${_cervello(f)}',
             style: const TextStyle(fontSize: 12, color: Colors.white60)),
@@ -418,7 +422,36 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
           ]),
         ],
       ),
+      ),
     );
+  }
+
+  Future<void> _menuFile(Map f) async {
+    HapticFeedback.mediumImpact();
+    final stato = f['stato']?.toString() ?? '';
+    final scelta = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: kCarta,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(f['nome']?.toString() ?? '', style: const TextStyle(color: kOro, fontWeight: FontWeight.w600)),
+          ),
+          if (stato == 'da approvare') ListTile(leading: const Icon(Icons.check), title: const Text('Approva'), onTap: () => Navigator.pop(c, 'approva')),
+          if (stato == 'da approvare') ListTile(leading: const Icon(Icons.block), title: const Text('Scarta'), onTap: () => Navigator.pop(c, 'scarta')),
+          if (stato == 'approvato') ListTile(leading: const Icon(Icons.done_all), title: const Text('Segna già addestrato'), onTap: () => Navigator.pop(c, 'addestrato')),
+          ListTile(
+            leading: const Icon(Icons.delete_outline, color: Colors.redAccent),
+            title: const Text('Elimina', style: TextStyle(color: Colors.redAccent)),
+            onTap: () => Navigator.pop(c, 'elimina'),
+          ),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (scelta != null && mounted) await _esito(f, scelta);
   }
 
   /// A quale adattatore va il file: AFFINITY se è «regista di AFFINITY» o un esame con «affinity» nel nome.

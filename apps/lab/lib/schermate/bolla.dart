@@ -39,7 +39,9 @@ class Msg {
       this.fotoSalvate = 0});
 
   /// Messaggio di Aehtra con la nota giusta secondo da dove arriva la risposta.
-  factory Msg.daRisposta(Risposta r, String domanda) {
+  /// 2/12/2026: perché la risposta arriva dalla memoria o dalla piccola rete (pod spento,
+  /// errori del server) lo vede solo l'admin; gli altri vedono solo la risposta.
+  factory Msg.daRisposta(Risposta r, String domanda, {bool admin = false}) {
     final perche = r.motivo == null ? '' : '${r.motivo} ';
     return Msg(false, r.testo,
         domanda: domanda,
@@ -47,8 +49,8 @@ class Msg {
         fermata: r.fermata,
         riprova: r.fonte != Fonte.modello,
         nota: switch (r.fonte) {
-          Fonte.memoria => '📴 $perche\nIntanto ti dico ciò che ricordo:',
-          Fonte.rete => '📴 $perche\nIntanto una frase della mia piccola rete:',
+          Fonte.memoria => admin ? '📴 $perche\nIntanto ti dico ciò che ricordo:' : null,
+          Fonte.rete => admin ? '📴 $perche\nIntanto una frase della mia piccola rete:' : null,
           Fonte.nessuna => null,
           Fonte.modello => r.fermata ? '⏹ risposta fermata' : null,
         });

@@ -245,6 +245,18 @@ Future<void> apriMenuChat(
       return ConIndietro(tasto: false, child: SafeArea(
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
+            // 2/12/2026: in modalità amministratore il pannello admin sta in cima
+            if (admin) ...[
+              sezione('Admin'),
+              voce(Icons.admin_panel_settings_outlined, 'Pannello admin', 'admin'),
+              SwitchListTile(
+                secondary: Icon(Icons.science_outlined, color: t.testo2),
+                title: Text('Modalità prova', style: TextStyle(color: t.testo)),
+                subtitle: Text('Le risposte non vanno nei feedback e la chat non si salva', style: TextStyle(color: t.testo3, fontSize: 12)),
+                value: aehtra.prova,
+                onChanged: (v) => Navigator.pop(s, v ? 'prova-on' : 'prova-off'),
+              ),
+            ],
             sezione('Nuova chat e storico'),
             voce(Icons.edit_square, 'Nuova chat', 'nuova'),
             voce(Icons.history, 'Storico delle conversazioni', 'storico', sotto: 'Anche scorrendo dal bordo sinistro'),
@@ -260,17 +272,6 @@ Future<void> apriMenuChat(
             sezione('Account'),
             voce(Icons.person_outline, nome.isNotEmpty ? 'Account · $nome' : 'Accedi', 'account'),
             voce(Icons.workspace_premium_outlined, 'Il tuo piano', 'piano'),
-            if (admin) ...[
-              sezione('Admin'),
-              voce(Icons.admin_panel_settings_outlined, 'Pannello admin', 'admin'),
-              SwitchListTile(
-                secondary: Icon(Icons.science_outlined, color: t.testo2),
-                title: Text('Modalità prova', style: TextStyle(color: t.testo)),
-                subtitle: Text('Le risposte non vanno nei feedback e la chat non si salva', style: TextStyle(color: t.testo3, fontSize: 12)),
-                value: aehtra.prova,
-                onChanged: (v) => Navigator.pop(s, v ? 'prova-on' : 'prova-off'),
-              ),
-            ],
             const SizedBox(height: 8),
           ]),
         ),
