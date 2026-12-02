@@ -1091,6 +1091,55 @@ def indizio_ok(testo, parola, forme, altri):
     return None
 
 
+def rifai_enigma_intero(id_modello, e, motivo, lezione=""):
+    """Cinque indizi nuovi per la stessa parola, scritti tutti insieme e controllati: formato,
+    parola non svelata, indizi diversi, e Aethra deve indovinare la parola dai soli indizi."""
+    parola = e.get("parola", "")
+    forme = sorted({parola, *[f.lower() for f in e.get("forme", [])]})
+    prompt = (
+        f"Sei Aethra, l'autrice degli enigmi di AFFINITY. L'enigma della parola «{parola}» va rifatto da zero.\n"
+        f"Indizi vecchi, da NON riusare: {json.dumps(e.get('indizi') or [], ensure_ascii=False)}\n"
+        f"Perché vanno rifatti: {motivo}\n" + lezione +
+        "Scrivi 5 indizi nuovi, dal più vago al più preciso: il primo è un'immagine o una sensazione (mai una categoria), "
+        "ogni indizio aggiunge un'informazione nuova e vera, l'ultimo è quasi una definizione. Frasi da enigma in italiano corretto, "
+        "mai etichette, niente frasi fatte come «chi mi ha vinta» o «chi corre sotto il cielo», niente parole straniere, "
+        "e nessun indizio contiene la parola o una sua parte.\n"
+        "Esempi dello stile:\n" + json.dumps(ESEMPI, ensure_ascii=False) + "\n"
+        "Rispondi SOLO con JSON {\"indizi\": [\"...\", \"...\", \"...\", \"...\", \"...\"]}."
+    )
+    for _ in range(3):
+        try:
+            r = http("POST", f"http://127.0.0.1:{PORTA}{STRADA_ENIGMI}", {
+                "model": id_modello, "messages": [{"role": "user", "content": prompt + " /no_think"}],
+                "temperature": 0.8, "max_tokens": 600}, attesa=300)
+            t = re.sub(r"<think>[\s\S]*?</think>", "", r["choices"][0]["message"]["content"])
+            i, k = t.find("{"), t.rfind("}")
+            nuovi = [str(x).strip() for x in json.loads(t[i:k + 1]).get("indizi", [])]
+        except Exception as err:
+            log("Rifacimento: risposta non valida:", err)
+            continue
+        cand = {"parola": parola, "indizi": nuovi, "forme": forme}
+        if enigma_ok(cand, set()) or any(x.lower() in {v.lower() for v in (e.get("indizi") or [])} for x in nuovi):
+            continue
+        if re.search(r"chi mi ha (vint|giunt|dat)|chi corre sotto|compagno di gioco", " ".join(nuovi), re.I):
+            continue
+        # prova da giocatrice (anche se l'autocontrollo dei lotti è spento): dai soli indizi deve uscire la parola
+        try:
+            g = http("POST", f"http://127.0.0.1:{PORTA}{STRADA_ENIGMI}", {
+                "model": id_modello, "messages": [{"role": "user", "content":
+                    "Sei una giocatrice di un gioco di parole. Indovina la parola italiana (un solo sostantivo) da questi 5 indizi, "
+                    "dal più vago al più preciso: " + json.dumps(nuovi, ensure_ascii=False) + ". Rispondi SOLO con la parola. /no_think"}],
+                "temperature": 0.0, "max_tokens": 20}, attesa=120)
+            tentativo = re.sub(r"<think>[\s\S]*?</think>", "", g["choices"][0]["message"]["content"]).strip().strip(".«»\"'").lower()
+        except Exception:
+            tentativo = parola
+        if tentativo not in forme and radice(tentativo) != radice(parola):
+            log(f"Rifacimento di «{parola}»: dagli indizi nuovi ho capito «{tentativo}», riprovo.")
+            continue
+        return {i: x for i, x in enumerate(nuovi)}
+    return {}
+
+
 def rivedi_enigmi(id_modello):
     """Enigmi rimandati dall'admin: Aethra riscrive gli indizi segnalati tenendo conto del motivo."""
     try:
@@ -1104,6 +1153,22 @@ def rivedi_enigmi(id_modello):
         parola, indizi = e.get("parola", ""), list(e.get("indizi") or [])
         forme = {f.lower() for f in e.get("forme", [])}
         nuovi = {}
+        # 2/12/2026: «rifai tutto l'enigma» (tutti gli indizi segnalati con tutto=True) si riscrive da zero,
+        # in un colpo solo. Riscrivere un indizio alla volta guardando gli altri già rovinati produceva
+        # indizi ripetuti e frasi fatte («chi mi ha vinta»), sempre peggiori a ogni giro.
+        seg = e.get("segnalati") or []
+        if seg and len(seg) >= len(indizi) and all(x.get("tutto") for x in seg):
+            nuovi = rifai_enigma_intero(id_modello, e, seg[0].get("motivo", ""), lezione)
+            if nuovi:
+                try:
+                    http("POST", f"{SERVER}/api/enigmi-rivisto?k={TOKEN_URL}", {"id": e["id"], "nuovi": {str(k): v for k, v in nuovi.items()}})
+                    fatti += 1
+                    log(f"Rifatto da zero «{parola}»")
+                except Exception as err:
+                    log("Enigma rifatto non caricato:", err)
+            else:
+                log(f"«{parola}»: rifacimento da zero non riuscito, riprovo più tardi.")
+            continue
         for s in e.get("segnalati") or []:
             i = int(s.get("indice", -1))
             if not (0 <= i < len(indizi)):
