@@ -375,9 +375,9 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
   // ---------------- salvataggio sul server ----------------
   bool get _salvaInCorso {
     final f = _salva?['fase']?.toString() ?? '';
-    if (f != 'preparo' && f != 'carico' && f != 'controllo') return false;
+    if (f != 'preparo' && f != 'carico' && f != 'controllo' && f != 'salvato') return false;
     final q = DateTime.tryParse(_salva?['quando']?.toString() ?? '');
-    return q == null || DateTime.now().difference(q.toLocal()).inMinutes < 5;
+    return q == null || DateTime.now().difference(q.toLocal()).inMinutes < 10;
   }
 
   Future<void> _leggiSalva() async {
@@ -397,28 +397,22 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
   }
 
   Future<void> _salvaSulServer() async {
-    final c = await showModalBottomSheet<String>(
+    // 2/12/2026: un tocco salva tutto: Aethra nel suo posto e AFFINITY nel suo, uno dopo l'altro
+    final ok = await showDialog<bool>(
       context: context,
-      backgroundColor: kCarta,
-      builder: (c) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(20, 16, 20, 4),
-            child: Text('Quale adattatore salvo sul server?', style: TextStyle(fontWeight: FontWeight.w700)),
-          ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Text('Copia quello che c\'è adesso sul pod, così non si perde se cambi o elimini il pod. Dura circa 10 minuti; la chat resta attiva.',
-                style: TextStyle(fontSize: 12, color: Colors.white60)),
-          ),
-          ListTile(leading: const Icon(Icons.chat_bubble_outline), title: const Text('Aethra (la chat)'), onTap: () => Navigator.pop(c, 'aethra')),
-          ListTile(leading: const Icon(Icons.extension_outlined), title: const Text('AFFINITY (enigmi e Detective)'), onTap: () => Navigator.pop(c, 'affinity')),
-        ]),
+      builder: (c) => AlertDialog(
+        title: const Text('Salvare sul server?'),
+        content: const Text('Copio dal pod al server l\'adattatore di Aethra e quello di AFFINITY, ognuno nel suo posto, '
+            'e ricontrollo che le copie siano identiche. Dura una ventina di minuti; la chat resta attiva.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annulla')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Salva')),
+        ],
       ),
     );
-    if (c == null) return;
+    if (ok != true) return;
     try {
-      final r = await _http.post(_u('/api/aehtra/salva-adesso', {'c': c})).timeout(const Duration(seconds: 40));
+      final r = await _http.post(_u('/api/aehtra/salva-adesso', {'c': 'tutti'})).timeout(const Duration(seconds: 40));
       final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
       if (j['ok'] != true) {
         _avviso(j['errore']?.toString() ?? 'Non è partito.');
@@ -440,9 +434,11 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
     final q = DateTime.tryParse(s['quando']?.toString() ?? '');
     if (!_salvaInCorso && (q == null || DateTime.now().difference(q.toLocal()).inHours > 12)) return const SizedBox.shrink();
     final fatti = (s['fatti'] as num?)?.toDouble() ?? 0, tot = (s['totale'] as num?)?.toDouble() ?? 0;
-    final perc = tot > 0 ? (fatti / tot).clamp(0.0, 1.0) : 0.0;
-    final chi = s['adattatore'] == 'affinity' ? 'AFFINITY' : 'Aethra';
-    final fermo = (fase == 'preparo' || fase == 'carico' || fase == 'controllo') && !_salvaInCorso;
+    final parte = (s['parte'] as num?)?.toInt() ?? 1, di = (s['di'] as num?)?.toInt() ?? 1;
+    final pezzo = tot > 0 ? (fatti / tot).clamp(0.0, 1.0) : 0.0;
+    final perc = fase == 'salvato' ? parte / di : ((parte - 1 + pezzo) / di).clamp(0.0, 1.0);
+    final chi = switch (s['adattatore']) { 'affinity' => 'AFFINITY', 'aethra' => 'Aethra', _ => 'Aethra e AFFINITY' };
+    final fermo = (fase == 'preparo' || fase == 'carico' || fase == 'controllo' || fase == 'salvato') && !_salvaInCorso;
     final (colore, titolo) = switch (fase) {
       'fatto' => (Colors.greenAccent, 'Salvato sul server · $chi'),
       'errore' => (Colors.orangeAccent, 'Salvataggio non riuscito · $chi'),
@@ -466,7 +462,8 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
           ),
         ],
         const SizedBox(height: 6),
-        Text('${s['messaggio'] ?? ''} · ${_ora(s['quando']?.toString())}', style: const TextStyle(fontSize: 12, color: Colors.white60)),
+        Text('${_salvaInCorso && di > 1 ? '($parte di $di) ' : ''}${s['messaggio'] ?? ''} · ${_ora(s['quando']?.toString())}',
+            style: const TextStyle(fontSize: 12, color: Colors.white60)),
       ]),
     );
   }

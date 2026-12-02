@@ -21,6 +21,12 @@ def stato(**k):
     try:
         k["quando"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
         k["adattatore"] = SCOMPARTO or "aethra"
+        # SALVA_PARTE="1/2": salvataggio di più adattatori di fila (tasto dell'app): la fine la scrive il server
+        parte = os.environ.get("SALVA_PARTE", "")
+        if parte:
+            k["parte"], k["di"] = (int(x) for x in parte.split("/"))
+            if k.get("fase") == "fatto":
+                k["fase"] = "salvato"
         with open(STATO + ".tmp", "w") as f:
             json.dump(k, f)
         os.replace(STATO + ".tmp", STATO)

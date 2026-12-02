@@ -612,7 +612,9 @@ def _token_ok(request):
 
 
 @app.post("/lotto/salva")
-def lotto_salva(request: Request, c: str = "aethra"):
+def lotto_salva(request: Request, c: str = "tutti"):
+    """Salva sul server principale gli adattatori presenti sul pod, ognuno nel suo posto:
+    Aethra (chat) nel posto principale, AFFINITY nel suo scomparto (c=affinity). c=tutti: entrambi, uno dopo l'altro."""
     import subprocess
     if not _token_ok(request):
         return Response(status_code=403, content='{"ok":false,"errore":"chiave sbagliata"}', media_type="application/json")
@@ -620,18 +622,44 @@ def lotto_salva(request: Request, c: str = "aethra"):
         return {"ok": False, "errore": "C'è già un salvataggio in corso."}
     if subprocess.run("pgrep -f 'lotto[^ ]*\\.sh'", shell=True, capture_output=True).returncode == 0:
         return {"ok": False, "errore": "C'è un addestramento in corso: salva quando ha finito."}
-    affinity = c == "affinity"
     base = os.environ.get("AEHTRA_DIR", "/workspace/aehtra")
-    cartella = base + ("/adattatori/affinity" if affinity else "/adattatore")
-    if not os.path.exists(cartella + "/adapter_config.json"):
-        return {"ok": False, "errore": "Sul pod non c'è un adattatore " + ("AFFINITY" if affinity else "di Aethra") + " da salvare."}
-    env = {**os.environ, "ADATTATORE": cartella, "ADATTATORE_C": "affinity" if affinity else "", "SALVA_STATO": SALVA_STATO}
-    with open(SALVA_STATO, "w") as f:
-        json.dump({"fase": "preparo", "fatti": 0, "totale": 0, "adattatore": c, "messaggio": "Avvio", "quando": time.strftime("%Y-%m-%dT%H:%M:%S%z")}, f)
-    nota = ("AFFINITY " if affinity else "") + time.strftime("%d/%m %H:%M") + " salvato dall'app"
-    subprocess.Popen(["python3", "aehtra_adattatore.py", "salva", nota], cwd=base + "/script", env=env, start_new_session=True,
-                     stdout=open(base + "/salva.log", "a"), stderr=subprocess.STDOUT)
-    return {"ok": True}
+    posti = {"aethra": (base + "/adattatore", ""), "affinity": (base + "/adattatori/affinity", "affinity")}
+    scelti = [x for x in (["aethra", "affinity"] if c == "tutti" else [c]) if x in posti and os.path.exists(posti[x][0] + "/adapter_config.json")]
+    if not scelti:
+        return {"ok": False, "errore": "Sul pod non c'è nessun adattatore da salvare."}
+
+    def scrivi(**k):
+        k["quando"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        with open(SALVA_STATO + ".tmp", "w") as f:
+            json.dump(k, f)
+        os.replace(SALVA_STATO + ".tmp", SALVA_STATO)
+
+    def lavora():
+        nomi = {"aethra": "Aethra", "affinity": "AFFINITY"}
+        esiti, errori = [], []
+        for i, x in enumerate(scelti, 1):
+            cartella, scomparto = posti[x]
+            env = {**os.environ, "ADATTATORE": cartella, "ADATTATORE_C": scomparto, "SALVA_STATO": SALVA_STATO, "SALVA_PARTE": f"{i}/{len(scelti)}"}
+            nota = ("AFFINITY " if scomparto else "") + time.strftime("%d/%m %H:%M") + " salvato dall'app"
+            with open(base + "/salva.log", "a") as log:
+                r = subprocess.run(["python3", "aehtra_adattatore.py", "salva", nota], cwd=base + "/script", env=env, stdout=log, stderr=subprocess.STDOUT)
+            try:
+                with open(SALVA_STATO) as f:
+                    ult = json.load(f)
+            except Exception:
+                ult = {}
+            if r.returncode == 0 and ult.get("versione"):
+                esiti.append(f"{nomi[x]}: versione {ult['versione']}")
+            else:
+                errori.append(f"{nomi[x]}: {ult.get('messaggio') or 'non riuscito'}")
+        if errori:
+            scrivi(fase="errore", adattatore=c, messaggio=" · ".join(esiti + errori))
+        else:
+            scrivi(fase="fatto", adattatore=c, fatti=1, totale=1, messaggio="Salvati e ricontrollati — " + " · ".join(esiti))
+
+    scrivi(fase="preparo", fatti=0, totale=0, adattatore=c, parte=1, di=len(scelti), messaggio="Avvio")
+    threading.Thread(target=lavora, daemon=True).start()
+    return {"ok": True, "adattatori": scelti}
 
 
 @app.get("/lotto/salva-stato")
