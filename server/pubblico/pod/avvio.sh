@@ -4,7 +4,7 @@
 mkdir -p /workspace/aehtra/script
 cd /workspace/aehtra/script || exit 1
 S=${AFFINITY_URL:-https://aehtra.giveme1m.it}
-for f in aehtra_avvio.py aehtra_enigmi.py aehtra_addestra.py aehtra_server.py aehtra_voce.py aehtra_adattatore.py aehtra_valuta.py; do
+for f in aehtra_avvio.py aehtra_enigmi.py aehtra_addestra.py aehtra_server.py aehtra_voce.py aehtra_adattatore.py aehtra_valuta.py voce_avvia.sh; do
   curl -fsSL "$S/pod/$f" -o "$f.nuovo" && mv "$f.nuovo" "$f"
 done
 python3 -c "import fastapi, uvicorn" 2>/dev/null || pip install -q fastapi uvicorn
@@ -18,28 +18,9 @@ python3 -c "import transformers, accelerate, bitsandbytes, peft, sentencepiece" 
 # transformers==4.57.3, che romperebbe il modello di Aethra (Qwen3.5). Gira in
 # sottofondo e non rallenta l'avvio della chat; l'ambiente resta in /workspace,
 # quindi l'installazione lunga si fa solo la prima volta su ogni pod.
-# 01/12/2026, scelta di Andrei: voce tolta per ora (libera ~6,6 GB di memoria
-# video). Si riattiva impostando AEHTRA_VOCE=1 nel pod.
-[ "${AEHTRA_VOCE:-0}" = "1" ] && (
-  # Prima si aspetta che Aethra sia pronta (porta 8000): così l'installazione
-  # della voce non le ruba banda e CPU mentre scarica e carica il modello.
-  for i in $(seq 1 360); do curl -fs -m 5 http://127.0.0.1:8000/salute | grep -q '"pronto":true' && break; sleep 10; done
-  command -v sox >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq sox libsox-fmt-all) >/dev/null 2>&1
-  # Prima scelta: faster-qwen3-tts (grafi CUDA, ~5 volte più rapido, 1/12/2026).
-  V=/workspace/aehtra/venv-voce-veloce
-  [ -x "$V/bin/python" ] || python3 -m venv "$V"
-  # transformers 5.15.1: con le versioni nuove il tokenizer va in errore ("upsample ... no setter").
-  if "$V/bin/python" -c "import faster_qwen3_tts, fastapi, uvicorn, hf_transfer, transformers; assert transformers.__version__ == '5.15.1'" 2>/dev/null \
-    || "$V/bin/pip" install -q faster-qwen3-tts "transformers==5.15.1" fastapi uvicorn hf_transfer; then
-    exec "$V/bin/python" aehtra_voce.py
-  fi
-  # Ripiego: la voce normale (qwen-tts).
-  V=/workspace/aehtra/venv-voce
-  [ -x "$V/bin/python" ] || python3 -m venv "$V"
-  "$V/bin/python" -c "import qwen_tts, fastapi, uvicorn, hf_transfer" 2>/dev/null \
-    || "$V/bin/pip" install -q qwen-tts fastapi uvicorn hf_transfer
-  exec "$V/bin/python" aehtra_voce.py
-) >> /workspace/aehtra/voce.log 2>&1 &
+# Voce di Aethra (2/12/2026, scelta di Andrei: di nuovo accesa). Si spegne con AEHTRA_VOCE=0.
+# Durante gli addestramenti lotto.sh la mette in pausa se la memoria non basta e poi la riaccende.
+[ "${AEHTRA_VOCE:-1}" = "1" ] && nohup bash voce_avvia.sh >> /workspace/aehtra/voce.log 2>&1 &
 # Motore veloce (vLLM) per le prossime accensioni: si installa in sottofondo
 # dopo che Aehtra è pronta, insieme al modello compresso per lui. Dal riavvio
 # successivo aehtra_server.py lo usa da solo (e torna al motore di prima se

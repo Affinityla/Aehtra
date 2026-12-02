@@ -34,8 +34,11 @@ rm -f $D/tempi.json $D/valuta_prog; fase preparazione
 ( while [ -f $D/fase ]; do J=$(PEZZO=$PEZZO python3 $B/script/progresso.py $D 2>/dev/null); [ -n "$J" ] && [ -f $D/fase ] && manda_prog "$J"; sleep 20; done ) &
 PROG=$!
 fine_prog() { rm -f $D/fase; kill $PROG 2>/dev/null; manda_prog "{\"attivo\":false,\"percentuale\":100,\"fase\":\"$1\",\"pezzo\":\"$PEZZO\"}"; }
-trap '[ -f $D/fase ] && fine_prog "Fermato (errore o interruzione)"' EXIT
-for f in aehtra_addestra.py aehtra_valuta.py aehtra_server.py progresso.py aehtra_dividi.py; do curl -fsSL "$S/pod/$f" -o "$f.nuovo" && mv "$f.nuovo" "$f"; done
+# voce (2/12/2026): se lotto.sh l'ha messa in pausa, si riaccende comunque alla fine, anche dopo un errore
+VOCE_PAUSA=0
+riaccendi_voce() { [ "$VOCE_PAUSA" = "1" ] || return 0; VOCE_PAUSA=0; ( cd $B/script && nohup bash voce_avvia.sh >> $B/voce.log 2>&1 & ); dico "voce riaccesa"; }
+trap 'riaccendi_voce; [ -f $D/fase ] && fine_prog "Fermato (errore o interruzione)"' EXIT
+for f in aehtra_addestra.py aehtra_valuta.py aehtra_server.py progresso.py aehtra_dividi.py voce_avvia.sh; do curl -fsSL "$S/pod/$f" -o "$f.nuovo" && mv "$f.nuovo" "$f"; done
 # I dati non stanno più nella repo pubblica: si caricano a mano in /workspace/dati_privati (*.jsonl; prova.jsonl = prova esclusa)
 PRIV=/workspace/dati_privati
 mkdir -p $PRIV; [ "$PEZZO" = "caricati" ] || ls $PRIV/*.jsonl > /dev/null 2>&1 || { dico "ERRORE: nessun dato in $PRIV"; exit 1; }
@@ -134,6 +137,9 @@ rm -rf $A.precedente; [ -d $A ] && cp -r $A $A.precedente && dico "copia dell'ad
 rimetti() { rm -rf $A.scartato; mv $A $A.scartato 2>/dev/null; [ -d $A.precedente ] && cp -r $A.precedente $A; }
 # GPU grande (>= 40 GB liberi nel complesso): Aehtra resta accesa durante l'addestramento e si addestra senza checkpointing
 MEM=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -1)
+# la voce (~5-6 GB) si mette in pausa durante l'addestramento se la scheda non è da 80 GB: con esempi
+# lunghi l'addestramento da solo arriva quasi a riempire una A40 (visto il 2/12 con i casi Detective)
+if [ "${MEM:-0}" -lt 60000 ] && pgrep -f 'aehtra_voce.py' > /dev/null; then pkill -f 'aehtra_voce.py'; sleep 5; VOCE_PAUSA=1; dico "voce in pausa durante l'addestramento"; fi
 if [ "${MEM:-0}" -ge 60000 ]; then export GC=0; dico "GPU da ${MEM} MB: Aehtra resta accesa"
 elif [ "${MEM:-0}" -ge 40000 ]; then dico "GPU da ${MEM} MB: Aehtra resta accesa (addestramento con checkpointing)"
 else pkill -f 'uvicorn aehtra_server:app'; sleep 8; dico "Aehtra spenta per addestrare"; fi
@@ -164,4 +170,4 @@ print(', '.join(f'{k} {a.get(k,[0,0])[0]}->{v[0]}/{v[1]}' for k,v in b.items()))
     # i file dell'app addestrati non si ripropongono
     if [ "$PEZZO" = "caricati" ]; then for i in $(cat $D/caricati_ids); do curl -s -m 15 -A "$UA" -X POST "$S/api/aehtra/dati-esito?k=$(TOKQ)" -H 'content-type: application/json' -d "{\"id\":\"$i\",\"azione\":\"addestrato\"}" > /dev/null; done; dico "file dell'app segnati come addestrati"; fi; fi
 else dico "ERRORE: Aehtra non riparte con l'adattatore nuovo, rimetto quello di prima"; rimetti; riavvia; fi
-kill $SVEGLIA; fine_prog "Finito"; dico "FINE${PEZZO:+ pezzo $PEZZO}"
+kill $SVEGLIA; riaccendi_voce; fine_prog "Finito"; dico "FINE${PEZZO:+ pezzo $PEZZO}"
