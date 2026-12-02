@@ -797,7 +797,9 @@ class _ChatPageState extends State<ChatPage> {
   /// True solo per Andrei: la chiave admin arriva soltanto accedendo con
   /// l'account Google sascau1607@gmail.com (vedi account.dart). A chiunque
   /// altro pannello admin, accensione del pod e comandi rapidi non compaiono.
-  bool get _admin => _adminVerificato && (_aehtra?.archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty;
+  // 2/12/2026: basta la chiave sul telefono (ce l'ha solo l'admin, e il server la fa cancellare se non lo è più).
+  // Prima serviva anche la verifica col server: senza rete all'avvio l'admin spariva e con lui stato ed errori.
+  bool get _admin => (_aehtra?.archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty;
 
   Color get _coloreStato {
     final s = _statoModello ?? '';
