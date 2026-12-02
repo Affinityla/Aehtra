@@ -118,7 +118,7 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
         // un esame di Aethra non deve contenere «affinity» nel nome, se no finirebbe all'altro cervello
         final nomeEsame = cervello == 'affinity'
             ? (f.key.toLowerCase().contains('affinity') ? f.key : 'affinity_${f.key}')
-            : f.key.replaceAll(RegExp('affinity', caseSensitive: false), 'gioco');
+            : f.key.replaceAll(RegExp('affinity', caseSensitive: false), 'aethra');
         final q = scelta == 'esame' ? {'nome': nomeEsame, 'tipo': 'esame'} : {'nome': f.key, 'identita': scelta};
         final res = await _http
             .post(_u('/api/aehtra/dati-carica', q), headers: const {'content-type': 'application/x-ndjson; charset=utf-8'}, body: utf8.encode(f.value))
