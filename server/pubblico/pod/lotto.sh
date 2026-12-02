@@ -35,11 +35,13 @@ rm -f $D/tempi.json $D/valuta_prog; fase preparazione
 PROG=$!
 fine_prog() { rm -f $D/fase; kill $PROG 2>/dev/null; manda_prog "{\"attivo\":false,\"percentuale\":100,\"fase\":\"$1\",\"pezzo\":\"$PEZZO\"}"; }
 trap '[ -f $D/fase ] && fine_prog "Fermato (errore o interruzione)"' EXIT
-for f in aehtra_addestra.py aehtra_valuta.py aehtra_server.py progresso.py; do curl -fsSL "$S/pod/$f" -o "$f.nuovo" && mv "$f.nuovo" "$f"; done
+for f in aehtra_addestra.py aehtra_valuta.py aehtra_server.py progresso.py aehtra_dividi.py; do curl -fsSL "$S/pod/$f" -o "$f.nuovo" && mv "$f.nuovo" "$f"; done
 # I dati non stanno più nella repo pubblica: si caricano a mano in /workspace/dati_privati (*.jsonl; prova.jsonl = prova esclusa)
 PRIV=/workspace/dati_privati
 mkdir -p $PRIV; [ "$PEZZO" = "caricati" ] || ls $PRIV/*.jsonl > /dev/null 2>&1 || { dico "ERRORE: nessun dato in $PRIV"; exit 1; }
-cp $PRIV/prova.jsonl $D/prova.jsonl 2>/dev/null; cat $PRIV/prova_quotidiano.jsonl >> $D/prova.jsonl 2>/dev/null # esame di uso comune, mai addestrato
+# esame di riserva (2/12/2026): dai file del pod si prendono solo le domande del proprio cervello
+# (prova.jsonl = indovinare la parola, va ad AFFINITY; prova_quotidiano.jsonl = uso comune, va ad Aethra)
+python3 aehtra_dividi.py $BERSAGLIO esame $D/prova.jsonl $PRIV/prova.jsonl $PRIV/prova_quotidiano.jsonl > /dev/null 2>&1 || : > $D/prova.jsonl
 # esame caricato dall'app (file segnati «esame»): se c'è, è quello che vale
 python3 - "$S" "$D" <<'PY' && dico "esame preso dal server: $(wc -l < $D/prova.jsonl) domande"
 import json,os,sys,urllib.request,urllib.parse
@@ -52,6 +54,8 @@ if not ids: sys.exit(1)
 t="".join(urllib.request.urlopen(urllib.request.Request(f"{s}/api/aehtra/dati-scarica?k={k}&id={i}",headers=ua),timeout=120).read().decode() for i in ids)
 open(d+"/prova.jsonl","w",encoding="utf-8").write(t)
 PY
+# anche l'esame caricato dall'app si filtra: dentro restano solo le domande del proprio cervello
+[ -s $D/prova.jsonl ] && python3 aehtra_dividi.py $BERSAGLIO esame $D/prova_filtrata.jsonl $D/prova.jsonl > /dev/null 2>&1 && [ -s $D/prova_filtrata.jsonl ] && mv $D/prova_filtrata.jsonl $D/prova.jsonl
 [ -s $D/prova.jsonl ] || { dico "ERRORE: manca l'esame (prova.jsonl): caricalo dall'app come «esame»"; exit 1; }
 # PEZZO=caricati: i file caricati dall'app e approvati dall'admin si scaricano dal server (1/12/2026)
 if [ "$PEZZO" = "caricati" ]; then
@@ -88,7 +92,9 @@ PY
 fi
 if [ -n "$PEZZO" ]; then
   [ -s $PRIV/$PEZZO.jsonl ] || { dico "ERRORE: manca $PRIV/$PEZZO.jsonl"; exit 1; }
-  cp $PRIV/$PEZZO.jsonl $D/nuovi.jsonl; [ -s $D/fatti.jsonl ] && shuf -n 100 $D/fatti.jsonl > $D/ripasso.jsonl || : > $D/ripasso.jsonl
+  cp $PRIV/$PEZZO.jsonl $D/nuovi.jsonl
+  # ripasso (2/12/2026): 100 esempi già imparati, ma solo del proprio cervello; per Aethra con l'identità della chat
+  python3 aehtra_dividi.py $BERSAGLIO ripasso $D/ripasso.jsonl 100 $B/lotto/fatti.jsonl $B/lotto_affinity/fatti.jsonl $(ls $PRIV/*.jsonl 2>/dev/null | grep -v '/prova' | grep -v '/caricati.jsonl$') > /dev/null 2>&1 || : > $D/ripasso.jsonl
 else cat $(ls $PRIV/*.jsonl | grep -v '/prova.jsonl$' | grep -v '/prova_quotidiano.jsonl$' | grep -v '/caricati.jsonl$') > $D/nuovi.jsonl; : > $D/ripasso.jsonl; fi
 grep -q "tok = getattr" aehtra_addestra.py || { dico "ERRORE: script vecchio"; exit 1; }
 # la coda del pod si mette da parte, così il ciclo automatico non parte insieme
