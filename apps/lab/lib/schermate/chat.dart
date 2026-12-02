@@ -60,7 +60,6 @@ class _ChatPageState extends State<ChatPage> {
   String _dettato = '';
   // Admin solo se il server lo conferma (sessione Google sascau1607@gmail.com):
   // finché non risponde, pannello admin e tasto del pod restano nascosti.
-  bool _adminVerificato = false;
   // Tema: automatico (bianco di giorno, scuro la sera), oppure fisso dal menu.
   bool _chiaro = diGiorno();
   Timer? _orologio;
@@ -188,13 +187,13 @@ class _ChatPageState extends State<ChatPage> {
     final a = _aehtra;
     if (a == null) return;
     final p = await a.modello.piano();
-    if (p == null) return; // server non raggiungibile: restano nascosti
+    if (p == null) return; // server non raggiungibile: vale la chiave sul telefono
     final admin = p['admin'] == true && (a.archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty;
     if (p['admin'] != true && (a.archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty) {
       await a.archivio.scrivi('pod-chiave-admin', '');
     }
     if (!admin) a.prova = false;
-    if (mounted) setState(() => _adminVerificato = admin);
+    if (mounted) setState(() {}); // ridisegna: se la chiave è stata tolta, i tasti admin spariscono
   }
 
   Future<void> _apriPiano() async {
@@ -251,7 +250,7 @@ class _ChatPageState extends State<ChatPage> {
     if (a == null) return;
     final cambiato = await apriAccount(context, a);
     if (mounted && cambiato == true) {
-      setState(() => _adminVerificato = false);
+      setState(() {});
       await _verificaAdmin();
     }
   }
