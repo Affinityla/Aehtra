@@ -32,7 +32,7 @@ import os
 # vale anche per i processi figli (addestramento, valutazione, server).
 os.environ.setdefault("USE_HUB_KERNELS", "0")
 os.environ.setdefault("DISABLE_KERNEL_MAPPING", "1")
-import json, os, re, shutil, subprocess, sys, time, urllib.request, urllib.error, urllib.parse
+import json, os, random, re, shutil, subprocess, sys, time, urllib.request, urllib.error, urllib.parse
 
 SERVER = os.environ.get("AFFINITY_URL", "https://aehtra.giveme1m.it")
 TOKEN = os.environ.get("AFFINITY_TOKEN", "")
@@ -1140,16 +1140,24 @@ def rifai_enigma_intero(id_modello, e, motivo, lezione=""):
     return {}
 
 
-def rivedi_enigmi(id_modello):
-    """Enigmi rimandati dall'admin: Aethra riscrive gli indizi segnalati tenendo conto del motivo."""
+def rivedi_enigmi(id_modello, secondi=None):
+    """Enigmi rimandati dall'admin: Aethra riscrive gli indizi segnalati tenendo conto del motivo.
+    secondi (2/12/2026): tempo massimo per giro. Senza tetto, con centinaia di enigmi in coda la revisione
+    durava più di un'ora e i casi del Detective (che vengono dopo nello stesso giro) non partivano mai."""
     try:
         da_rivedere = http("GET", f"{SERVER}/api/enigmi-da-rivedere?k={TOKEN_URL}").get("enigmi", [])
     except Exception as e:
         log("Non riesco a leggere gli enigmi da rivedere:", e)
         return 0
+    # in ordine sparso: quelli che non riescono non bloccano sempre gli stessi in fondo alla coda
+    random.shuffle(da_rivedere)
+    inizio = time.time()
     lezione = errori_da_non_ripetere()
     fatti = 0
     for e in da_rivedere:
+        if secondi and time.time() - inizio > secondi:
+            log(f"Revisioni: tempo del giro finito ({fatti} fatte, {len(da_rivedere)} in coda), continuo al prossimo giro.")
+            break
         parola, indizi = e.get("parola", ""), list(e.get("indizi") or [])
         forme = {f.lower() for f in e.get("forme", [])}
         nuovi = {}

@@ -126,8 +126,11 @@ def richiesta_admin(id_modello):
     log("Enigmi creati su richiesta dell'admin:", n)
 
 
+REVISIONI_SECONDI = int(os.environ.get("REVISIONI_SECONDI", "300"))  # 5 minuti di revisioni per giro, poi il resto
+
+
 def rivedi(id_modello):
-    n = passo("Revisioni", A.rivedi_enigmi, id_modello)
+    n = passo("Revisioni", A.rivedi_enigmi, id_modello, secondi=REVISIONI_SECONDI)
     aggiungi("rivisti_totale", n)
 
 
@@ -416,6 +419,7 @@ def main():
     log("Server pronto, strada usata:", scegli_strada())
 
     crea_lotto(id_modello)
+    passo("Casi del Detective", crea_casi)
     passo("Classificazione", A.classifica_vecchi, id_modello)
     rivedi(id_modello)
     ultimo_lotto = time.time()
@@ -429,10 +433,11 @@ def main():
             continue
         scegli_strada()  # il server può essere stato riavviato con un'altra versione
         scrivi_stato(giri=giri, server="pronto", strada=A.STRADA_ENIGMI)
-        rivedi(id_modello)
-        richiesta_admin(id_modello)
+        # 2/12/2026: prima i casi del Detective, poi le revisioni (con il loro tetto di tempo)
         passo("Revisione casi", rivedi_casi)
         passo("Casi del Detective", crea_casi)
+        richiesta_admin(id_modello)
+        rivedi(id_modello)
         if time.time() - ultimo_lotto >= A.ENIGMI_OGNI:
             ultimo_lotto = time.time()
             n = crea_lotto(id_modello)
