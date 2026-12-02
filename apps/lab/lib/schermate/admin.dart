@@ -1607,6 +1607,22 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
           padding: const EdgeInsets.only(bottom: 4),
           child: Text('Saldo RunPod non letto (serve la chiave admin).', style: TextStyle(color: _cTesto38, fontSize: 11)),
         ),
+      // Ricarica (2/12/2026): RunPod non permette di aggiungere credito da fuori, quindi si apre
+      // la sua pagina di fatturazione: il pagamento lo fai tu lì, con il tuo account.
+      Padding(
+        padding: const EdgeInsets.only(top: 6, bottom: 4),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: () async {
+              final ok = await launchUrl(Uri.parse('https://console.runpod.io/user/billing'), mode: LaunchMode.externalApplication);
+              if (!ok) _avviso('Non riesco ad aprire la pagina di RunPod.');
+            },
+            icon: const Icon(Icons.add_card, size: 18, color: kOro),
+            label: const Text('Aggiungi saldo su RunPod', style: TextStyle(fontSize: 13, color: kOro)),
+          ),
+        ),
+      ),
       // La tariffa arriva da sola dal pod acceso (campo "cost" di RunPod):
       // niente più da inserire a mano (30/11/2026, richiesta di Andrei).
       if (tariffaOraria <= 0)
