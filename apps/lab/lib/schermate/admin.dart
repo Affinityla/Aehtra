@@ -106,33 +106,45 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       });
       return;
     }
+    // 2/12/2026: il riepilogo può metterci molto mentre il pod si avvia o RunPod risponde piano.
+    // Se non arriva, il pannello si apre lo stesso (pod, file, saldo si caricano a parte)
+    // e in cima si vede il motivo vero, non un generico «connessione non riuscita».
+    final base = widget.aehtra.modello.serverBase;
+    String? problema;
     try {
-      final base = widget.aehtra.modello.serverBase;
       final r = await _http
           .get(Uri.parse('$base/api/aehtra/admin?k=${Uri.encodeComponent(chiave)}'),
               headers: {'x-aehtra-dispositivo': await Dispositivo.intestazione()})
-          .timeout(const Duration(seconds: 20));
-      final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
-      if (r.statusCode != 200 || j['errore'] != null) {
-        setState(() {
-          _carico = false;
-          _errore = (j['errore'] as String?) ?? 'Errore ${r.statusCode}.';
-        });
-        return;
+          .timeout(const Duration(seconds: 60));
+      final testo = utf8.decode(r.bodyBytes);
+      Map<String, dynamic>? j;
+      try {
+        j = jsonDecode(testo) as Map<String, dynamic>;
+      } catch (_) {}
+      if (j == null) {
+        problema = r.statusCode == 403
+            ? 'Il server non accetta la chiave admin (403): esci e accedi di nuovo con Google.'
+            : 'Il server ha risposto in modo strano (errore ${r.statusCode}): ${testo.length > 80 ? testo.substring(0, 80) : testo}';
+      } else if (r.statusCode != 200 || j['errore'] != null) {
+        problema = (j['errore'] as String?) ?? 'Errore ${r.statusCode}.';
+      } else if (mounted) {
+        setState(() => _dati = j);
       }
-      setState(() {
-        _dati = j;
-        _carico = false;
-      });
-      await _caricaFeedback(base, chiave);
-      await _caricaDaApprovare();
-      await _caricaFile();
-      await _caricaPod();
-    } catch (_) {
-      setState(() {
-        _carico = false;
-        _errore = 'Connessione non riuscita.';
-      });
+    } on TimeoutException {
+      problema = 'Il riepilogo non è arrivato in 60 secondi (il pod si sta avviando o RunPod è lento): riprova con ↻ tra poco.';
+    } catch (e) {
+      problema = 'Connessione non riuscita ($e).';
+    }
+    if (!mounted) return;
+    setState(() {
+      _carico = false;
+      _errore = problema;
+      _dati ??= problema != null ? <String, dynamic>{} : null;
+    });
+    for (final passo in [() => _caricaFeedback(base, chiave), _caricaDaApprovare, _caricaFile, _caricaPod]) {
+      try {
+        await passo();
+      } catch (_) {}
     }
   }
 
