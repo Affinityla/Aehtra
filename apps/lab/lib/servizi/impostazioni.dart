@@ -2,10 +2,11 @@ import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/services.dart';
 
 /// Versione dell'app mostrata nella schermata «Novità».
-const kVersioneApp = '0.18.2';
+const kVersioneApp = '0.18.3';
 
 /// Le novità di questa versione (schermata «Novità», una volta per versione).
 const kNovita = <String>[
+  'Pannello admin, scheda Pod: puoi comprare un pod nuovo (scegli la GPU col prezzo) ed eliminare quelli spenti che non usi.',
   'Aethra ora è solo Aethra: in chat non parla più del gioco e il pannello admin non ha più gli enigmi.',
   'Aethra ricorda la foto anche nelle domande dopo: «Altro?» ora funziona.',
   'Puoi mandare fino a 3 foto insieme, ritagliarle, ingrandirle e aggiungere una didascalia.',

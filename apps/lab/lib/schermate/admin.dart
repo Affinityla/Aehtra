@@ -1168,6 +1168,151 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   /// Una riga della lista «I tuoi pod»: pallino verde se acceso, rosso se
   /// spento; GPU, VRAM e RAM sotto il nome.
   /// Tocca un pod per sceglierlo: da quel momento Aethra usa lui (le prossime accensioni partono da lui).
+  /// POST admin che restituisce anche la risposta del server (stato e JSON).
+  Future<(int, Map<String, dynamic>)> _postAdminJson(String percorso, Map<String, dynamic> corpo) async {
+    final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
+    if (chiave.isEmpty) return (0, <String, dynamic>{'errore': 'Manca la chiave admin.'});
+    try {
+      final base = widget.aehtra.modello.serverBase;
+      final r = await _http
+          .post(Uri.parse('$base$percorso?k=${Uri.encodeComponent(chiave)}'),
+              headers: const {'content-type': 'application/json'}, body: jsonEncode(corpo))
+          .timeout(const Duration(seconds: 40));
+      try {
+        return (r.statusCode, jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>);
+      } catch (_) {
+        return (r.statusCode, <String, dynamic>{'errore': 'Il server risponde con errore ${r.statusCode}.'});
+      }
+    } catch (_) {
+      return (0, <String, dynamic>{'errore': 'Server non raggiungibile.'});
+    }
+  }
+
+  void _avviso(String testo) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(testo)));
+  }
+
+  /// Comprare un pod nuovo (2/12/2026): sceglie la GPU tra quelle libere ora su RunPod.
+  /// Il nuovo pod copia le impostazioni di quello in uso (immagine, porte, variabili)
+  /// e parte con l'avvio automatico di Aethra.
+  Future<void> _compraPod() async {
+    final elenco = _podElenco ?? const <Map<String, dynamic>>[];
+    final modello = elenco.firstWhere((p) => p['inUso'] == true, orElse: () => elenco.isNotEmpty ? elenco.first : const <String, dynamic>{});
+    if (modello['id'] == null) {
+      _avviso('Serve almeno un pod esistente da cui copiare le impostazioni.');
+      return;
+    }
+    final j = await _getAdmin('/api/aehtra/pod-offerte');
+    final gpu = (j['gpu'] as List?)?.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    if (!mounted) return;
+    if (gpu == null) {
+      _avviso((j['errore'] as String?) ?? 'Non riesco a leggere le GPU disponibili.');
+      return;
+    }
+    if (gpu.isEmpty) {
+      _avviso('In questo momento RunPod non ha GPU libere adatte.');
+      return;
+    }
+    final scelta = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      backgroundColor: kCarta,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.75),
+          child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(16), children: [
+            const Text('Compra un pod nuovo', style: TextStyle(color: kOro, fontSize: 17, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            Text('Copia le impostazioni di «${modello['nome']}». Prezzi all\'ora, dal più basso.',
+                style: const TextStyle(color: Colors.white60, fontSize: 12)),
+            const SizedBox(height: 10),
+            for (final g in gpu)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text('${g['nome']} · ${g['vramGb'] ?? '?'} GB', style: const TextStyle(color: Colors.white, fontSize: 14)),
+                subtitle: Text('${g['adatta']}${g['disponibilita'] != null ? ' · disponibilità ${g['disponibilita']}' : ''}',
+                    style: const TextStyle(color: Colors.white60, fontSize: 12)),
+                trailing: Text(g['prezzoOra'] != null ? '\$${(g['prezzoOra'] as num).toStringAsFixed(2)}/h' : '—',
+                    style: const TextStyle(color: kOro, fontSize: 14, fontWeight: FontWeight.w700)),
+                onTap: () => Navigator.pop(ctx, g),
+              ),
+          ]),
+        ),
+      ),
+    );
+    if (scelta == null || !mounted) return;
+    final prezzo = scelta['prezzoOra'] != null ? '\$${(scelta['prezzoOra'] as num).toStringAsFixed(2)} all\'ora' : 'la tariffa di RunPod';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kCarta,
+        title: const Text('Comprare questo pod?', style: TextStyle(color: kOro)),
+        content: Text(
+          '${scelta['nome']} (${scelta['vramGb'] ?? '?'} GB).\n\n'
+          'Parte acceso e costa $prezzo da subito, finché non lo spegni. '
+          'Al primo avvio scarica il modello e l\'adattatore: Aethra è pronta lì dopo 10-20 minuti.',
+          style: const TextStyle(color: Colors.white70, fontSize: 13),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Compra', style: TextStyle(color: kOro))),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    _avviso('Chiedo il pod a RunPod…');
+    final (stato, r) = await _postAdminJson('/api/aehtra/pod-crea', {'gpu': scelta['id'], 'copiaDa': modello['id']});
+    if (stato == 200 && r['ok'] == true) {
+      _avviso('Pod «${(r['pod'] as Map?)?['nome'] ?? ''}» creato. ${r['nota'] ?? ''}');
+    } else {
+      _avviso((r['errore'] as String?) ?? 'Non riuscito (errore $stato).');
+    }
+    await _caricaPod();
+  }
+
+  /// Eliminare un pod (2/12/2026): solo spento e non in uso; va scritto il nome per conferma,
+  /// perché insieme al pod sparisce il suo disco.
+  Future<void> _eliminaPod(Map<String, dynamic> p) async {
+    if (p['inUso'] == true) {
+      _avviso('È il pod che Aethra usa adesso: scegline un altro prima di eliminarlo.');
+      return;
+    }
+    if (p['acceso'] == true) {
+      _avviso('Il pod è acceso: spegnilo prima di eliminarlo.');
+      return;
+    }
+    final nome = '${p['nome']}';
+    final ctl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, aggiorna) => AlertDialog(
+          backgroundColor: kCarta,
+          title: const Text('Eliminare il pod?', style: TextStyle(color: Colors.redAccent)),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(
+              '«$nome» sparisce da RunPod insieme al suo disco (/workspace): log, copie e modello scaricato lì. '
+              'L\'adattatore di Aethra resta salvato sul server. Non si può annullare.\n\nScrivi il nome del pod per confermare:',
+              style: const TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+            TextField(controller: ctl, autofocus: true, onChanged: (_) => aggiorna(() {}), style: const TextStyle(color: Colors.white)),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
+            TextButton(
+              onPressed: ctl.text.trim() == nome ? () => Navigator.pop(ctx, true) : null,
+              child: const Text('Elimina', style: TextStyle(color: Colors.redAccent)),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final (stato, r) = await _postAdminJson('/api/aehtra/pod-elimina', {'id': p['id'], 'conferma': ctl.text.trim()});
+    _avviso(stato == 200 && r['ok'] == true ? 'Pod «$nome» eliminato.' : ((r['errore'] as String?) ?? 'Non riuscito (errore $stato).'));
+    await _caricaPod();
+  }
+
   Future<void> _scegliPod(Map<String, dynamic> p) async {
     final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
     if (chiave.isEmpty || p['inUso'] == true) return;
@@ -1255,6 +1400,14 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
               style: TextStyle(color: acceso ? Colors.greenAccent : Colors.redAccent, fontSize: 12, fontWeight: FontWeight.w700)),
           if (inUso) const Text('In uso', style: TextStyle(color: kOro, fontSize: 11)),
           if (!disponibile) Text('Senza GPU', style: TextStyle(color: _cTesto38, fontSize: 11)),
+          if (!inUso && !acceso)
+            GestureDetector(
+              onTap: () => _eliminaPod(p),
+              child: const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Icon(Icons.delete_outline, color: Colors.redAccent, size: 20),
+              ),
+            ),
         ]),
       ]),
     ));
@@ -1327,9 +1480,21 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         Text('Nessun pod sull\'account RunPod.', style: TextStyle(color: _cTesto60, fontSize: 13))
       else if (elenco != null) ...[
         for (final p in elenco) _podRiga(p),
-        Text('I disponibili (con una GPU assegnata) sono in cima. Tocca un pod per usarlo per Aethra: «Accendi» parte da quello.',
+        Text('I disponibili (con una GPU assegnata) sono in cima. Tocca un pod per usarlo per Aethra: «Accendi» parte da quello. '
+            'Il cestino elimina un pod spento che non è in uso.',
             style: TextStyle(color: _cTesto38, fontSize: 11)),
       ],
+      Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: elenco == null ? null : _compraPod,
+            icon: const Icon(Icons.add_shopping_cart, size: 18, color: kOro),
+            label: const Text('Compra un pod nuovo', style: TextStyle(fontSize: 13, color: kOro)),
+          ),
+        ),
+      ),
 
       // ── 3. Costi ──
       _titolo('Costi'),

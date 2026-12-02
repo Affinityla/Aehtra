@@ -10,7 +10,7 @@ let predefinita = (url, opz) => fetch(url, opz);
 export function usaChiamata(f) { predefinita = f; }
 const json = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { "content-type": "application/json" } });
 
-async function gql(chiama, chiave, query) {
+export async function gql(chiama, chiave, query) {
   const r = await chiama(GQL + "?api_key=" + encodeURIComponent(chiave), {
     method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + chiave },
     body: JSON.stringify({ query }), signal: AbortSignal.timeout(15000),

@@ -2,6 +2,7 @@
 // I file in pubblico/ (gli script del pod) li serve Cloudflare prima di arrivare qui.
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { Dati, gruppoDi } from "./dati.js";
+import { rottaGestionePod, gestionePod } from "./podgestione.js";
 export { Dati };
 
 // Chiamate a RunPod (1/12/2026): la chiave RUNPOD_API_KEY sta SOLO qui. Il Worker del gioco
@@ -62,6 +63,8 @@ export default {
         req = new Request(req.url, { method: req.method, headers: req.headers, body: corpo });
       }
     }
+    // Comprare ed eliminare pod (2/12/2026): solo admin, con la chiave RunPod che sta qui.
+    if (rottaGestionePod(u.pathname)) return gestionePod(req, env, u.pathname);
     if (u.pathname === "/api/aethra-interno/diagnosi-pod") {
       return Response.json(await env.DATI.get(env.DATI.idFromName("aethra")).diagnosiPod());
     }
