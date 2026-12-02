@@ -444,9 +444,12 @@ def _chat_finisce():
         _chat_attive[0] = max(0, _chat_attive[0] - 1)
 
 
-def _con_fine(gen):
+async def _con_fine(gen):
+    # Starlette trasforma già il generatore in uno asincrono: qui va letto con «async for»
+    # (2/12/2026: con «yield from» lo streaming della chat si rompeva e l'app restava su «sta pensando»).
     try:
-        yield from gen
+        async for pezzo in gen:
+            yield pezzo
     finally:
         _chat_finisce()
 
