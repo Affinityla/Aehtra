@@ -46,6 +46,9 @@ MODELLO_HF_FALLBACK = os.environ.get("MODELLO_HF", "Qwen/Qwen3.5-9B")
 # Adattatore LoRA creato da un riaddestramento incrementale (pod/aehtra_addestra.py),
 # se presente viene applicato sopra il modello di base già caricato.
 ADATTATORE = os.environ.get("ADATTATORE", "/workspace/aehtra/adattatore")
+# Livello 2 (2/12/2026): secondo adattatore, solo per gli enigmi di AFFINITY. Stesso modello di base
+# in memoria (+~110 MB): la chat usa l'adattatore di Aethra, /enigmi/completions usa questo.
+ADATTATORE_AFFINITY = os.environ.get("ADATTATORE_AFFINITY", "/workspace/aehtra/adattatori/affinity")
 # Scritto da pod/aehtra_avvio.py dopo ogni tentativo di riaddestramento: lo
 # leggiamo qui solo per mostrarlo in /salute, senza dover guardare i log a mano.
 STATO_RIADDESTRAMENTO = os.environ.get("AEHTRA_DIR", "/workspace/aehtra") + "/stato_riaddestramento.json"
@@ -77,6 +80,14 @@ def _carica():
             from peft import PeftModel
             print("Applico l'adattatore riaddestrato:", ADATTATORE, flush=True)
             model = PeftModel.from_pretrained(model, ADATTATORE)
+            if os.path.exists(ADATTATORE_AFFINITY + "/adapter_config.json"):
+                try:
+                    print("Carico anche l'adattatore di AFFINITY:", ADATTATORE_AFFINITY, flush=True)
+                    model.load_adapter(ADATTATORE_AFFINITY, adapter_name="affinity")
+                    model.set_adapter("default")  # la chat resta sempre su quello di Aethra
+                    _stato["adattatori"] = ["default", "affinity"]
+                except Exception as e:  # senza il secondo, gli enigmi usano quello di Aethra come prima
+                    print("Adattatore di AFFINITY non caricato:", e, flush=True)
         model.eval()
         _stato["tok"] = tok
         _stato["model"] = model
@@ -233,6 +244,7 @@ def salute():
     risposta["spazioDisco"] = _spazio_disco()
     risposta["voce"] = _stato_voce()
     risposta["strade"] = {**_strade, "chat_attive": _chat_attive[0]}
+    risposta["adattatori"] = _stato.get("adattatori") or (["default"] if _stato.get("model") is not None else [])
     return risposta
 
 
@@ -481,7 +493,7 @@ def enigmi(req: RichiestaChat):
             time.sleep(0.5)
         with _conta:
             _strade["enigmi"] += 1
-        return _rispondi(req)
+        return _rispondi(req, adattatore="affinity")
 
 
 @app.get("/enigmi/stato")
@@ -494,7 +506,7 @@ def enigmi_stato():
     return {**stato, "richieste": _strade["enigmi"], "attese_per_chat": _strade["enigmi_attese"]}
 
 
-def _rispondi(req: RichiestaChat):
+def _rispondi(req: RichiestaChat, adattatore=None):
     if not _stato["pronto"]:
         msg = "Il modello si sta ancora caricando, riprova tra poco." if not _stato["errore"] else ("Modello non disponibile: " + _stato["errore"])
         return {"choices": [{"message": {"role": "assistant", "content": msg}}]}
@@ -532,6 +544,9 @@ def _rispondi(req: RichiestaChat):
     )
     if req.stream:
         return StreamingResponse(_genera_a_pezzi(tok, model, enc, parametri), media_type="text/event-stream")
+    if adattatore and adattatore in (_stato.get("adattatori") or []):
+        # adapter_names vale solo per questa generazione: la chat che gira insieme resta su «default»
+        parametri["adapter_names"] = [adattatore]
     with torch.no_grad():
         out = model.generate(**enc, **parametri)
     risposta = _taglia_turni_finti(tok.decode(out[0][enc["input_ids"].shape[1]:], skip_special_tokens=True).strip())
