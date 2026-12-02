@@ -33,6 +33,12 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
   bool _carico = true, _invio = false;
   String? _errore;
   Timer? _timer;
+  // 2/12/2026: salvataggio dell'adattatore sul server dal tasto «Salva sul server»
+  Map<String, dynamic>? _salva;
+  Timer? _timerSalva;
+  // 2/12/2026: selezione di più file (elimina o segna addestrati in una volta)
+  final Set<String> _sel = {};
+  bool _lavoroMulti = false;
 
   String get _base => widget.aehtra.modello.serverBase;
   String get _chiave => widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
@@ -48,11 +54,13 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
     _aggiorna();
     // l'avanzamento si rilegge ogni 10 secondi finché il pannello è aperto
     _timer = Timer.periodic(const Duration(seconds: 10), (_) => _leggiProgresso());
+    _leggiSalva();
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _timerSalva?.cancel();
     _http.close();
     super.dispose();
   }
@@ -230,6 +238,89 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
     await _aggiorna();
   }
 
+  /// La stessa azione su tutti i file selezionati.
+  Future<void> _esitoMulti(String azione) async {
+    final scelti = _file.whereType<Map>().where((f) => _sel.contains('${f['id']}')).toList();
+    final daFare = azione == 'addestrato' ? scelti.where((f) => f['stato'] == 'approvato').toList() : scelti;
+    if (daFare.isEmpty) return;
+    if (azione == 'elimina') {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text('Eliminare ${daFare.length} file?'),
+          content: const Text('Verranno cancellati dal server. Non si può annullare.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annulla')),
+            TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Elimina', style: TextStyle(color: Colors.redAccent))),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    setState(() => _lavoroMulti = true);
+    var falliti = 0;
+    for (final f in daFare) {
+      try {
+        final r = await _http
+            .post(_u('/api/aehtra/dati-esito'), headers: const {'content-type': 'application/json'}, body: jsonEncode({'id': f['id'], 'azione': azione}))
+            .timeout(const Duration(seconds: 20));
+        final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+        if (j['ok'] != true) falliti++;
+      } catch (_) {
+        falliti++;
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _lavoroMulti = false;
+      _sel.clear();
+    });
+    _avviso(falliti == 0 ? 'Fatto su ${daFare.length} file.' : 'Fatto, ma $falliti file non sono riusciti: riprova.');
+    await _aggiorna();
+  }
+
+  Widget _barraSelezione() {
+    final scelti = _file.whereType<Map>().where((f) => _sel.contains('${f['id']}')).toList();
+    final approvati = scelti.where((f) => f['stato'] == 'approvato').length;
+    final addestrati = _file.whereType<Map>().where((f) => f['stato'] == 'addestrato').map((f) => '${f['id']}').toSet();
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+      decoration: BoxDecoration(color: kOro.withValues(alpha: .12), borderRadius: BorderRadius.circular(12)),
+      child: _lavoroMulti
+          ? const Padding(padding: EdgeInsets.all(10), child: LinearProgressIndicator())
+          : Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 4, runSpacing: 2, children: [
+              Text('${_sel.length} selezionati', style: const TextStyle(color: kOro, fontWeight: FontWeight.w700)),
+              TextButton(
+                onPressed: addestrati.isEmpty ? null : () => setState(() => _sel.addAll(addestrati)),
+                child: const Text('+ tutti gli addestrati'),
+              ),
+              if (approvati > 0) TextButton(onPressed: () => _esitoMulti('addestrato'), child: Text('Segna addestrati ($approvati)')),
+              TextButton(onPressed: () => _esitoMulti('elimina'), child: const Text('Elimina', style: TextStyle(color: Colors.redAccent))),
+              TextButton(onPressed: () => setState(_sel.clear), child: const Text('Annulla')),
+            ]),
+    );
+  }
+
+  Widget _schedaSelezione(Map f) {
+    final id = '${f['id']}';
+    final stato = f['stato']?.toString() ?? '';
+    final scelto = _sel.contains(id);
+    void cambia() => setState(() => scelto ? _sel.remove(id) : _sel.add(id));
+    return Card(
+      color: scelto ? kOro.withValues(alpha: .15) : kCarta,
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      child: ListTile(
+        onTap: cambia,
+        onLongPress: cambia,
+        leading: Checkbox(value: scelto, onChanged: (_) => cambia()),
+        title: Text(f['nome']?.toString() ?? '', style: const TextStyle(fontSize: 14)),
+        subtitle: Text('${f['esempi']} esempi · ${_cervello(f)}', style: const TextStyle(fontSize: 12, color: Colors.white60)),
+        trailing: Text(stato, style: TextStyle(color: _colori[stato] ?? Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
+      ),
+    );
+  }
+
   Future<void> _addestraAdesso() async {
     final a = _approvati;
     final ok = await showDialog<bool>(
@@ -279,6 +370,105 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
       _avviso('Il server non risponde.');
     }
     await _leggiProgresso();
+  }
+
+  // ---------------- salvataggio sul server ----------------
+  bool get _salvaInCorso {
+    final f = _salva?['fase']?.toString() ?? '';
+    if (f != 'preparo' && f != 'carico' && f != 'controllo') return false;
+    final q = DateTime.tryParse(_salva?['quando']?.toString() ?? '');
+    return q == null || DateTime.now().difference(q.toLocal()).inMinutes < 5;
+  }
+
+  Future<void> _leggiSalva() async {
+    try {
+      final r = await _http.get(_u('/api/aehtra/salva-stato')).timeout(const Duration(seconds: 25));
+      final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+      if (j['ok'] == false && j['errore'] != null) return; // pod spento o vecchio: niente barra
+      if (!mounted) return;
+      setState(() => _salva = j);
+      if (_salvaInCorso) {
+        _timerSalva ??= Timer.periodic(const Duration(seconds: 3), (_) => _leggiSalva());
+      } else {
+        _timerSalva?.cancel();
+        _timerSalva = null;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _salvaSulServer() async {
+    final c = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: kCarta,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 16, 20, 4),
+            child: Text('Quale adattatore salvo sul server?', style: TextStyle(fontWeight: FontWeight.w700)),
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text('Copia quello che c\'è adesso sul pod, così non si perde se cambi o elimini il pod. Dura circa 10 minuti; la chat resta attiva.',
+                style: TextStyle(fontSize: 12, color: Colors.white60)),
+          ),
+          ListTile(leading: const Icon(Icons.chat_bubble_outline), title: const Text('Aethra (la chat)'), onTap: () => Navigator.pop(c, 'aethra')),
+          ListTile(leading: const Icon(Icons.extension_outlined), title: const Text('AFFINITY (enigmi e Detective)'), onTap: () => Navigator.pop(c, 'affinity')),
+        ]),
+      ),
+    );
+    if (c == null) return;
+    try {
+      final r = await _http.post(_u('/api/aehtra/salva-adesso', {'c': c})).timeout(const Duration(seconds: 40));
+      final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+      if (j['ok'] != true) {
+        _avviso(j['errore']?.toString() ?? 'Non è partito.');
+        return;
+      }
+      _avviso('Salvataggio partito: segui la barra qui sotto.');
+    } catch (_) {
+      _avviso('Il server non risponde.');
+      return;
+    }
+    await _leggiSalva();
+    _timerSalva ??= Timer.periodic(const Duration(seconds: 3), (_) => _leggiSalva());
+  }
+
+  Widget _barraSalva() {
+    final s = _salva;
+    final fase = s?['fase']?.toString() ?? '';
+    if (s == null || fase.isEmpty || fase == 'nessuno') return const SizedBox.shrink();
+    final q = DateTime.tryParse(s['quando']?.toString() ?? '');
+    if (!_salvaInCorso && (q == null || DateTime.now().difference(q.toLocal()).inHours > 12)) return const SizedBox.shrink();
+    final fatti = (s['fatti'] as num?)?.toDouble() ?? 0, tot = (s['totale'] as num?)?.toDouble() ?? 0;
+    final perc = tot > 0 ? (fatti / tot).clamp(0.0, 1.0) : 0.0;
+    final chi = s['adattatore'] == 'affinity' ? 'AFFINITY' : 'Aethra';
+    final fermo = (fase == 'preparo' || fase == 'carico' || fase == 'controllo') && !_salvaInCorso;
+    final (colore, titolo) = switch (fase) {
+      'fatto' => (Colors.greenAccent, 'Salvato sul server · $chi'),
+      'errore' => (Colors.orangeAccent, 'Salvataggio non riuscito · $chi'),
+      _ when fermo => (Colors.orangeAccent, 'Salvataggio interrotto · $chi (il pod non manda più notizie)'),
+      _ => (kOro, 'Salvataggio sul server · $chi'),
+    };
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: colore.withValues(alpha: 0.5))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: Text(titolo, style: TextStyle(color: colore, fontWeight: FontWeight.w700))),
+          if (_salvaInCorso) Text('${(perc * 100).round()}%', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
+        ]),
+        if (_salvaInCorso || fase == 'fatto') ...[
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(value: fase == 'preparo' ? null : (fase == 'fatto' ? 1 : perc), minHeight: 8, color: colore),
+          ),
+        ],
+        const SizedBox(height: 6),
+        Text('${s['messaggio'] ?? ''} · ${_ora(s['quando']?.toString())}', style: const TextStyle(fontSize: 12, color: Colors.white60)),
+      ]),
+    );
   }
 
   // ---------------- disegno ----------------
@@ -443,6 +633,7 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
           if (stato == 'da approvare') ListTile(leading: const Icon(Icons.check), title: const Text('Approva'), onTap: () => Navigator.pop(c, 'approva')),
           if (stato == 'da approvare') ListTile(leading: const Icon(Icons.block), title: const Text('Scarta'), onTap: () => Navigator.pop(c, 'scarta')),
           if (stato == 'approvato') ListTile(leading: const Icon(Icons.done_all), title: const Text('Segna già addestrato'), onTap: () => Navigator.pop(c, 'addestrato')),
+          ListTile(leading: const Icon(Icons.checklist), title: const Text('Seleziona più file'), onTap: () => Navigator.pop(c, 'seleziona')),
           ListTile(
             leading: const Icon(Icons.delete_outline, color: Colors.redAccent),
             title: const Text('Elimina', style: TextStyle(color: Colors.redAccent)),
@@ -452,6 +643,10 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
         ]),
       ),
     );
+    if (scelta == 'seleziona') {
+      if (mounted) setState(() => _sel.add('${f['id']}'));
+      return;
+    }
     if (scelta != null && mounted) await _esito(f, scelta);
   }
 
@@ -499,13 +694,21 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
           onPressed: attivo ? null : _soloEsame,
           label: const Text('Fai solo l\'esame'),
         ),
+        // 2/12/2026: copia dell'adattatore sul server, con la sua barra
+        OutlinedButton.icon(
+          icon: _salvaInCorso ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.cloud_upload_outlined, size: 18),
+          onPressed: attivo || _salvaInCorso ? null : _salvaSulServer,
+          label: Text(_salvaInCorso ? 'Salvataggio in corso…' : 'Salva sul server'),
+        ),
       ]),
+      _barraSalva(),
       _barraProgresso(),
       _schedaValutazione(Valutazione.daRegistro(_righe, affinity: false), 'Aethra'),
       _schedaValutazione(Valutazione.daRegistro(_righe, affinity: true), 'AFFINITY'),
       if (_carico) const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator()),
       if (_errore != null) Text(_errore!, style: const TextStyle(color: Colors.orangeAccent, fontSize: 12)),
-      for (final f in _file) _schedaFile(f as Map),
+      if (_sel.isNotEmpty) _barraSelezione(),
+      for (final f in _file) _sel.isNotEmpty ? _schedaSelezione(f as Map) : _schedaFile(f as Map),
     ]);
   }
 }

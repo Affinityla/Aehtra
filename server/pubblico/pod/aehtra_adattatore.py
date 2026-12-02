@@ -11,6 +11,21 @@ A = os.environ.get("ADATTATORE", os.environ.get("AEHTRA_DIR", "/workspace/aehtra
 # 2/12/2026: ADATTATORE_C=affinity -> l'adattatore degli enigmi di AFFINITY, salvato a parte sul server
 SCOMPARTO = os.environ.get("ADATTATORE_C", "")
 PEZZO = 120000  # sotto il limite di 128 KiB per valore dello storage del Durable Object
+# 2/12/2026: avanzamento del salvataggio per la barra dell'app (tasto «Salva sul server»)
+STATO = os.environ.get("SALVA_STATO", "")
+
+
+def stato(**k):
+    if not STATO:
+        return
+    try:
+        k["quando"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        k["adattatore"] = SCOMPARTO or "aethra"
+        with open(STATO + ".tmp", "w") as f:
+            json.dump(k, f)
+        os.replace(STATO + ".tmp", STATO)
+    except Exception:
+        pass
 
 
 def http(metodo, coda, dati=None, attesa=120):
@@ -31,7 +46,9 @@ def http(metodo, coda, dati=None, attesa=120):
 
 def salva(nota=""):
     if not os.path.exists(A + "/adapter_config.json"):
+        stato(fase="errore", messaggio="Sul pod non c'è nessun adattatore da salvare.")
         raise SystemExit("Nessun adattatore da salvare.")
+    stato(fase="preparo", fatti=0, totale=0, messaggio="Preparo il pacchetto")
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as t:
         for f in sorted(os.listdir(A)):
@@ -40,17 +57,27 @@ def salva(nota=""):
     dati = buf.getvalue()
     v = time.strftime("%Y%m%d-%H%M%S")
     n = (len(dati) + PEZZO - 1) // PEZZO
+    # la barra conta caricamento + rilettura di controllo: 2n passi in tutto
     for i in range(n):
         http("POST", f"?v={v}&i={i}", dati[i * PEZZO:(i + 1) * PEZZO])
+        if i % 10 == 0 or i == n - 1:
+            stato(fase="carico", fatti=i + 1, totale=2 * n, messaggio=f"Carico sul server: pezzo {i + 1} di {n}")
     http("POST", f"?v={v}&fine=1", json.dumps({"pezzi": n, "byte": len(dati), "sha256": hashlib.sha256(dati).hexdigest(), "nota": nota}).encode())
     # rilettura di controllo: quello che sta sul server deve essere identico
     if hashlib.sha256(_leggi(v, n)).hexdigest() != hashlib.sha256(dati).hexdigest():
+        stato(fase="errore", messaggio="La copia sul server non coincide: riprova.")
         raise SystemExit("La copia sul server non coincide.")
+    stato(fase="fatto", fatti=2 * n, totale=2 * n, versione=v, messaggio=f"Salvato: versione {v}, {len(dati) / 1e6:.0f} MB, riletto e identico")
     print(f"Adattatore salvato sul server: versione {v}, {len(dati) / 1e6:.1f} MB in {n} pezzi, riletto e identico.", flush=True)
 
 
 def _leggi(v, n):
-    return b"".join(http("GET", f"?v={v}&i={i}") for i in range(n))
+    parti = []
+    for i in range(n):
+        parti.append(http("GET", f"?v={v}&i={i}"))
+        if i % 10 == 0 or i == n - 1:
+            stato(fase="controllo", fatti=n + i + 1, totale=2 * n, messaggio=f"Controllo la copia: pezzo {i + 1} di {n}")
+    return b"".join(parti)
 
 
 def scarica():
@@ -96,7 +123,13 @@ if __name__ == "__main__":
     if not TOKEN:
         raise SystemExit("Manca AFFINITY_TOKEN.")
     if sys.argv[1:2] == ["salva"]:
-        salva(" ".join(sys.argv[2:]))
+        try:
+            salva(" ".join(sys.argv[2:]))
+        except SystemExit:
+            raise
+        except Exception as e:
+            stato(fase="errore", messaggio="Il server non ha accettato il salvataggio: " + str(e)[:150])
+            raise
         salva_hf(" ".join(sys.argv[2:]))
     else:
         scarica()

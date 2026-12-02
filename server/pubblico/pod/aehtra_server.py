@@ -601,6 +601,50 @@ def lotto_avvia(request: Request):
     return {"ok": True}
 
 
+# 2/12/2026: tasto «Salva sul server» nell'app: copia l'adattatore (Aethra o AFFINITY) sul server
+# principale, con l'avanzamento in /workspace/salva_stato.json per la barra di caricamento.
+SALVA_STATO = "/workspace/salva_stato.json"
+
+
+def _token_ok(request):
+    tok = os.environ.get("AFFINITY_TOKEN", "")
+    return bool(tok) and request.headers.get("x-token") == tok
+
+
+@app.post("/lotto/salva")
+def lotto_salva(request: Request, c: str = "aethra"):
+    import subprocess
+    if not _token_ok(request):
+        return Response(status_code=403, content='{"ok":false,"errore":"chiave sbagliata"}', media_type="application/json")
+    if subprocess.run("pgrep -f 'aehtra_adattatore.py salva'", shell=True, capture_output=True).returncode == 0:
+        return {"ok": False, "errore": "C'è già un salvataggio in corso."}
+    if subprocess.run("pgrep -f 'lotto[^ ]*\\.sh'", shell=True, capture_output=True).returncode == 0:
+        return {"ok": False, "errore": "C'è un addestramento in corso: salva quando ha finito."}
+    affinity = c == "affinity"
+    base = os.environ.get("AEHTRA_DIR", "/workspace/aehtra")
+    cartella = base + ("/adattatori/affinity" if affinity else "/adattatore")
+    if not os.path.exists(cartella + "/adapter_config.json"):
+        return {"ok": False, "errore": "Sul pod non c'è un adattatore " + ("AFFINITY" if affinity else "di Aethra") + " da salvare."}
+    env = {**os.environ, "ADATTATORE": cartella, "ADATTATORE_C": "affinity" if affinity else "", "SALVA_STATO": SALVA_STATO}
+    with open(SALVA_STATO, "w") as f:
+        json.dump({"fase": "preparo", "fatti": 0, "totale": 0, "adattatore": c, "messaggio": "Avvio", "quando": time.strftime("%Y-%m-%dT%H:%M:%S%z")}, f)
+    nota = ("AFFINITY " if affinity else "") + time.strftime("%d/%m %H:%M") + " salvato dall'app"
+    subprocess.Popen(["python3", "aehtra_adattatore.py", "salva", nota], cwd=base + "/script", env=env, start_new_session=True,
+                     stdout=open(base + "/salva.log", "a"), stderr=subprocess.STDOUT)
+    return {"ok": True}
+
+
+@app.get("/lotto/salva-stato")
+def lotto_salva_stato(request: Request):
+    if not _token_ok(request):
+        return Response(status_code=403, content='{"ok":false}', media_type="application/json")
+    try:
+        with open(SALVA_STATO) as f:
+            return json.load(f)
+    except Exception:
+        return {"fase": "nessuno"}
+
+
 @app.post("/lotto/esame")
 def lotto_esame(request: Request):
     import subprocess
