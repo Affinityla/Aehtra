@@ -1,7 +1,7 @@
 name: aehtra
 description: Aethra — IA di uso quotidiano (e autrice degli enigmi di AFFINITY).
 publish_to: none
-version: 0.18.22+51
+version: 0.18.23+52
 environment:
   sdk: ">=3.0.0 <4.0.0"
 dependencies:

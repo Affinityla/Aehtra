@@ -462,7 +462,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     if (corpo != null) await _azioneChiave(corpo);
   }
 
-  /// "Reset del pod": riavvia la macchina senza spegnerla e riaccenderla a
+  /// "Riavvia il pod" (restart, non reset: il disco resta com'è): riavvia la macchina senza spegnerla e riaccenderla a
   /// mano. Chiede conferma; se sul pod è in corso un addestramento il server
   /// rifiuta e l'app chiede una seconda conferma prima di forzare.
   Future<void> _riavviaPod({bool forza = false}) async {
@@ -472,19 +472,19 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: kCarta,
-        title: Text(forza ? 'Riavviare comunque?' : 'Resettare il pod?', style: const TextStyle(color: kOro)),
+        title: Text(forza ? 'Riavviare comunque?' : 'Riavviare il pod?', style: const TextStyle(color: kOro)),
         content: Text(
           forza
               ? 'È in corso un addestramento: riavviando adesso si interrompe a metà e va rifatto.'
               : 'Il pod si riavvia senza spegnersi: Aethra resta offline per qualche minuto. '
                   'Se in quel momento sta addestrando, l\'addestramento si interrompe. '
-                  'I file che stanno solo sul disco del pod possono andare persi; '
-                  'adattatore e file dell\'app sono al sicuro sul server.',
+                  'È un riavvio, non un reset: il disco del pod (/workspace) resta com\'è, '
+                  'e adattatori e file dell\'app sono comunque al sicuro sul server.',
           style: const TextStyle(color: Colors.white70, fontSize: 13),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(forza ? 'Riavvia comunque' : 'Resetta', style: const TextStyle(color: Colors.redAccent))),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(forza ? 'Riavvia comunque' : 'Riavvia', style: const TextStyle(color: Colors.redAccent))),
         ],
       ),
     );
@@ -505,7 +505,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         j = {'errore': 'Il server risponde con errore ${r.statusCode}.'};
       }
       if (r.statusCode == 200 && j['ok'] == true) {
-        messaggio = 'Reset in corso: Aethra torna tra qualche minuto.';
+        messaggio = 'Riavvio in corso: Aethra torna tra qualche minuto.';
       } else {
         daForzare = j['addestramento'] == true;
         messaggio = (j['errore'] as String?) ?? 'Non riuscito (errore ${r.statusCode}).';
@@ -952,7 +952,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         const SizedBox(width: 6),
         Expanded(
           child: Text(
-            '${riavvio ? "Reset" : (accensione ? "Accensione" : "Spegnimento")} · ${(s['motivo'] as String?) ?? ""}',
+            '${riavvio ? "Riavvio" : (accensione ? "Accensione" : "Spegnimento")} · ${(s['motivo'] as String?) ?? ""}',
             style: TextStyle(color: _cTesto70, fontSize: 12),
           ),
         ),
@@ -1583,7 +1583,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
             child: OutlinedButton.icon(
               onPressed: _riavviando ? null : _riavviaPod,
               icon: const Icon(Icons.restart_alt, size: 18, color: kOro),
-              label: Text(_riavviando ? 'Reset in corso…' : 'Reset del pod (riavvia)', style: const TextStyle(fontSize: 13, color: kOro)),
+              label: Text(_riavviando ? 'Riavvio in corso…' : 'Riavvia il pod (restart)', style: const TextStyle(fontSize: 13, color: kOro)),
             ),
           ),
         ),
@@ -1720,7 +1720,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
 
       // ── 6. Storico ──
       if (storico.isNotEmpty) ...[
-        _titolo('Storico accensioni, spegnimenti e reset'),
+        _titolo('Storico accensioni, spegnimenti e riavvii'),
         for (final s in storico.take(12).whereType<Map>()) _storicoRiga(s),
       ],
       const SizedBox(height: 16),
