@@ -10,7 +10,7 @@ BERSAGLIO=${BERSAGLIO:-aethra}
 # 3/12/2026: «Fai solo l'esame» dall'app: il cervello da esaminare (aethra o affinity) lo dice il server
 if [ "$SOLO_ESAME" = "1" ]; then
   SCELTO=$(curl -s -m 15 -A "$UA" "$S/api/aehtra/esame-bersaglio?k=$(python3 -c 'import os,urllib.parse;print(urllib.parse.quote(os.environ.get("AFFINITY_TOKEN","")))')" 2>/dev/null)
-  [ "$SCELTO" = "affinity" ] || [ "$SCELTO" = "aethra" ] && BERSAGLIO=$SCELTO
+  [ "$SCELTO" = "affinity" ] && BERSAGLIO=affinity  # i pod vecchi passano sempre aethra: vale la scelta dell'app
 fi
 export BERSAGLIO
 [ "$BERSAGLIO" = "affinity" ] && D=$B/lotto_affinity
