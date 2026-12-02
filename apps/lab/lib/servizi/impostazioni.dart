@@ -2,7 +2,7 @@ import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/services.dart';
 
 /// Versione dell'app mostrata nella schermata «Novità».
-const kVersioneApp = '0.18.10';
+const kVersioneApp = '0.18.11';
 
 /// Le novità di questa versione (schermata «Novità», una volta sola per versione).
 /// REGOLA (Andrei, 2/12/2026): solo novità del chatbot, cioè cose che vede chi

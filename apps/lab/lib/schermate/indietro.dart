@@ -9,7 +9,10 @@ import '../tema.dart';
 /// Il trascinamento verso il basso della scheda resta com'era.
 class ConIndietro extends StatefulWidget {
   final Widget child;
-  const ConIndietro({super.key, required this.child});
+
+  /// Con [tasto] false non si disegna il tasto «Indietro» (la schermata ha già il suo: barra in alto o maniglia): resta solo il gesto.
+  final bool tasto;
+  const ConIndietro({super.key, required this.child, this.tasto = true});
 
   @override
   State<ConIndietro> createState() => _ConIndietroState();
@@ -27,6 +30,25 @@ class _ConIndietroState extends State<ConIndietro> {
 
   @override
   Widget build(BuildContext context) {
+    // striscia sottile sul bordo sinistro: il gesto parte da qui
+    final striscia = Positioned(
+      left: 0,
+      top: widget.tasto ? 48 : 0,
+      bottom: 0,
+      width: 22,
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragStart: (_) => _spostato = 0,
+        onHorizontalDragUpdate: (d) {
+          _spostato += d.delta.dx;
+          if (_spostato > 60) _chiudi();
+        },
+        onHorizontalDragEnd: (d) {
+          if ((d.primaryVelocity ?? 0) > 500) _chiudi();
+        },
+      ),
+    );
+    if (!widget.tasto) return Stack(fit: StackFit.passthrough, children: [widget.child, striscia]);
     return Stack(children: [
       Column(mainAxisSize: MainAxisSize.min, children: [
         Align(
@@ -39,24 +61,7 @@ class _ConIndietroState extends State<ConIndietro> {
         ),
         Flexible(child: widget.child),
       ]),
-      // striscia sottile sul bordo sinistro: il gesto parte da qui
-      Positioned(
-        left: 0,
-        top: 48,
-        bottom: 0,
-        width: 22,
-        child: GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onHorizontalDragStart: (_) => _spostato = 0,
-          onHorizontalDragUpdate: (d) {
-            _spostato += d.delta.dx;
-            if (_spostato > 60) _chiudi();
-          },
-          onHorizontalDragEnd: (d) {
-            if ((d.primaryVelocity ?? 0) > 500) _chiudi();
-          },
-        ),
-      ),
+      striscia,
     ]);
   }
 }

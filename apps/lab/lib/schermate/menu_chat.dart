@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import '../servizi/impostazioni.dart';
 import '../tema.dart';
+import 'indietro.dart';
 
 String _quando(int ms) {
   final d = DateTime.fromMillisecondsSinceEpoch(ms);
@@ -241,7 +242,7 @@ Future<void> apriMenuChat(
             child: Text(n.toUpperCase(), style: TextStyle(color: t.testo3, fontSize: 11.5, letterSpacing: .8, fontWeight: FontWeight.w600)),
           );
       final nome = aehtra.modello.nomeUtente;
-      return SafeArea(
+      return ConIndietro(tasto: false, child: SafeArea(
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             sezione('Nuova chat e storico'),
@@ -273,7 +274,7 @@ Future<void> apriMenuChat(
             const SizedBox(height: 8),
           ]),
         ),
-      );
+      ));
     },
   );
   if (!context.mounted || scelta == null) return;
@@ -479,9 +480,12 @@ class _PaginaImpostazioniState extends State<_PaginaImpostazioni> {
   Widget build(BuildContext context) {
     final titolo = switch (widget.quale) { 'risposte' => 'Risposte', 'aspetto' => 'Aspetto', _ => 'Dati e privacy' };
     final figli = switch (widget.quale) { 'risposte' => _risposte(), 'aspetto' => _aspetto(), _ => _dati() };
-    return Scaffold(
-      appBar: AppBar(title: Text(titolo)),
-      body: ListView(padding: const EdgeInsets.only(bottom: 30), children: figli),
+    return ConIndietro(
+      tasto: false,
+      child: Scaffold(
+        appBar: AppBar(title: Text(titolo)),
+        body: ListView(padding: const EdgeInsets.only(bottom: 30), children: figli),
+      ),
     );
   }
 }
