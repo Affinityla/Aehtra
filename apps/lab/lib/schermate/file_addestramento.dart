@@ -28,6 +28,7 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
   List<dynamic> _file = const [];
   Map<String, dynamic> _approvati = const {};
   Map<String, dynamic>? _prog;
+  List<String> _righe = const []; // registro del lotto (lotto-stato), per la valutazione
   bool _carico = true, _invio = false;
   String? _errore;
   Timer? _timer;
@@ -76,6 +77,10 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
       final eraAttivo = _prog?['attivo'] == true;
       _prog = p;
       if (eraAttivo && p?['attivo'] != true) unawaited(_aggiorna()); // finito: rileggo lo stato dei file
+      try {
+        final rs = await _http.get(Uri.parse('$_base/api/aehtra/lotto-stato')).timeout(const Duration(seconds: 15));
+        _righe = (((jsonDecode(utf8.decode(rs.bodyBytes)) as Map<String, dynamic>)['righe'] as List?) ?? const []).map((e) => e.toString()).toList();
+      } catch (_) {}
       if (ridisegna && mounted) setState(() {});
     } catch (_) {}
   }
@@ -286,6 +291,61 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
     );
   }
 
+  // ---------------- valutazione (2/12/2026) ----------------
+  // Com'è andato l'ultimo addestramento: esame prima e dopo, perdita, materie, verdetto.
+  Widget _schedaValutazione(Valutazione? v, String chi) {
+    if (v == null) return const SizedBox.shrink();
+    if (v.quando != null && DateTime.now().difference(v.quando!).inDays >= 3) return const SizedBox.shrink();
+    final (Color colore, String titolo) = switch (v.esito) {
+      'in corso' => (kOro, 'In corso: ${v.passo}'),
+      'migliorata' => (Colors.lightGreenAccent, 'Sta andando bene: è migliorata'),
+      'stabile' => (Colors.lightGreenAccent, 'Bene: non ha perso niente'),
+      'tenuta' => (Colors.amberAccent, 'Un po\' giù, ma entro il margine: tenuta'),
+      'peggiorata' => (Colors.redAccent, 'Peggiorata: rimessa la versione di prima'),
+      'niente' => (Colors.white54, 'Niente da addestrare'),
+      _ => (Colors.redAccent, 'Errore: ${v.errore ?? 'si è fermato'}'),
+    };
+    String n(num x) => x.toStringAsFixed(2).replaceAll('.', ',');
+    final righe = <Widget>[];
+    if (v.prima != null) {
+      final d = v.dopo == null ? null : v.dopo!.$1 - v.prima!.$1;
+      righe.add(Text(
+          'Esame: ${v.prima!.$1} su ${v.prima!.$2}'
+          '${v.dopo == null ? ' (prima dell\'addestramento)' : ' → ${v.dopo!.$1} su ${v.dopo!.$2}  (${d! > 0 ? '+' : ''}$d)'}',
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)));
+    }
+    final dett = [
+      if (v.esempi != null) '${v.esempi} esempi',
+      if (v.minuti != null) '${v.minuti!.round()} min',
+      if (v.perdita != null) 'perdita ${n(v.perdita!)}${v.perdita! <= .5 ? ' (buona)' : v.perdita! <= 1 ? ' (discreta)' : ' (alta: ha imparato poco)'}',
+    ];
+    if (dett.isNotEmpty) righe.add(Text(dett.join(' · '), style: const TextStyle(fontSize: 13, color: Colors.white70)));
+    if (v.salvato == false) righe.add(const Text('Attenzione: adattatore non salvato sul server.', style: TextStyle(fontSize: 12, color: Colors.orangeAccent)));
+    if (v.aree.isNotEmpty) {
+      righe.add(const SizedBox(height: 6));
+      for (final a in v.aree) {
+        final c = a.dopo > a.prima ? Colors.lightGreenAccent : a.dopo < a.prima ? Colors.redAccent : Colors.white60;
+        righe.add(Row(children: [
+          Expanded(child: Text(a.nome, style: const TextStyle(fontSize: 13))),
+          Text('${a.prima} → ${a.dopo} / ${a.totale}', style: TextStyle(fontSize: 13, color: c, fontWeight: FontWeight.w600)),
+        ]));
+      }
+    }
+    return Container(
+      margin: const EdgeInsets.only(top: 4, bottom: 4),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: kCarta, borderRadius: BorderRadius.circular(12), border: Border.all(color: colore.withValues(alpha: .5))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Com\'è andata · $chi${v.quando != null ? ' · ${_ora(v.quando!.toIso8601String())}' : ''}',
+            style: const TextStyle(color: kOro, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        Text(titolo, style: TextStyle(color: colore, fontWeight: FontWeight.w700, fontSize: 15)),
+        const SizedBox(height: 6),
+        ...righe,
+      ]),
+    );
+  }
+
   static const _colori = {'da approvare': Colors.orangeAccent, 'approvato': Colors.lightGreenAccent, 'addestrato': Colors.lightBlueAccent, 'scartato': Colors.white38, 'esame': Colors.purpleAccent};
 
   Widget _schedaFile(Map f) {
@@ -356,6 +416,8 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
         ),
       ]),
       _barraProgresso(),
+      _schedaValutazione(Valutazione.daRegistro(_righe, affinity: false), 'Aethra'),
+      _schedaValutazione(Valutazione.daRegistro(_righe, affinity: true), 'AFFINITY'),
       if (_carico) const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator()),
       if (_errore != null) Text(_errore!, style: const TextStyle(color: Colors.orangeAccent, fontSize: 12)),
       for (final f in _file) _schedaFile(f as Map),
@@ -421,3 +483,86 @@ class _DialogoRapporti extends StatelessWidget {
         actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
       );
 }
+
+/// Una materia dell'esame: risposte giuste prima e dopo l'addestramento.
+class Materia {
+  final String nome;
+  final int prima, dopo, totale;
+  const Materia(this.nome, this.prima, this.dopo, this.totale);
+}
+
+/// L'ultimo addestramento letto dal registro del pod (righe di /api/aehtra/lotto-stato).
+/// Le righe sono «AAAA-MM-GG hh:mm:ss testo» (ora del pod, UTC); quelle di AFFINITY iniziano con «[AFFINITY]».
+class Valutazione {
+  String esito = 'in corso', passo = 'preparazione';
+  String? errore;
+  DateTime? quando;
+  (int, int)? prima, dopo;
+  int? esempi;
+  double? perdita, minuti;
+  bool? salvato;
+  final List<Materia> aree = [];
+
+  static (int, int)? _voto(String t) {
+    // «prima: 0 su 0 | quotidiano 56 su 64»: vale l'esame di uso comune se c'è, se no quello principale
+    final q = RegExp(r'quotidiano (\d+) su (\d+)').firstMatch(t);
+    if (q != null && int.parse(q[2]!) > 0) return (int.parse(q[1]!), int.parse(q[2]!));
+    final m = RegExp(r'(\d+) su (\d+)').firstMatch(t);
+    if (m != null && int.parse(m[2]!) > 0) return (int.parse(m[1]!), int.parse(m[2]!));
+    return null;
+  }
+
+  static Valutazione? daRegistro(List<String> tutte, {required bool affinity}) {
+    const eti = '[AFFINITY] ';
+    final mie = <(DateTime?, String)>[];
+    for (final r in tutte) {
+      if (r.length < 20) continue;
+      var t = r.substring(20);
+      if (t.startsWith(eti) != affinity) continue;
+      if (affinity) t = t.substring(eti.length);
+      mie.add((DateTime.tryParse('${r.substring(0, 10)}T${r.substring(11, 19)}Z')?.toLocal(), t));
+    }
+    final inizio = mie.lastIndexWhere((x) => x.$2 == 'inizio' || x.$2.startsWith('inizio pezzo'));
+    if (inizio < 0) return null;
+    final v = Valutazione()..quando = mie[inizio].$1;
+    for (final (_, t) in mie.sublist(inizio)) {
+      RegExpMatch? m;
+      if ((m = RegExp(r'totale (\d+)\)').firstMatch(t)) != null || (m = RegExp(r'^esempi: (\d+)').firstMatch(t)) != null) {
+        v.esempi = int.parse(m![1]!);
+        v.passo = 'esame prima dell\'addestramento';
+      } else if (t.startsWith('prima:')) {
+        v.prima = _voto(t);
+        v.passo = 'addestramento';
+      } else if (t.startsWith('addestramento finito')) {
+        v.perdita = double.tryParse(RegExp(r'perdita ([\d.]+)').firstMatch(t)?[1] ?? '');
+        v.minuti = double.tryParse(RegExp(r'trascorsi ([\d.]+) min').firstMatch(t)?[1] ?? '');
+        v.passo = 'esame dopo l\'addestramento';
+      } else if (t.startsWith('dopo:')) {
+        v.dopo = _voto(t);
+      } else if (t.startsWith('aree: ')) {
+        for (final a in t.substring(6).split(', ')) {
+          final x = RegExp(r'^(.+) (\d+)->(\d+)/(\d+)$').firstMatch(a.trim());
+          if (x != null) v.aree.add(Materia(x[1]!, int.parse(x[2]!), int.parse(x[3]!), int.parse(x[4]!)));
+        }
+      } else if (t.contains('TENUTA')) {
+        final p = v.prima?.$1 ?? 0, d = v.dopo?.$1 ?? p;
+        v.esito = d > p ? 'migliorata' : d == p ? 'stabile' : 'tenuta';
+      } else if (t.contains('PEGGIORATA')) {
+        v.esito = 'peggiorata';
+      } else if (t.contains('adattatore nuovo salvato')) {
+        v.salvato = true;
+      } else if (t.contains('adattatore non salvato')) {
+        v.salvato = false;
+      } else if (t.contains('niente da fare')) {
+        v.esito = 'niente';
+      } else if (t.startsWith('ERRORE')) {
+        v.esito = 'errore';
+        v.errore = t.replaceFirst(RegExp(r'^ERRORE:?\s*'), '');
+      }
+    }
+    // un lotto senza esame (affinity senza file) non va mostrato come valutazione
+    if (v.esito == 'niente' && v.prima == null) return affinity ? null : v;
+    return v;
+  }
+}
+

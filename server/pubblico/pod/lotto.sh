@@ -112,7 +112,8 @@ SVEGLIA=$!
 # se l'esame è cambiato (domande aggiunte o tolte), il «prima» si rifà
 MD=$(md5sum < $D/prova.jsonl | cut -c1-32); [ "$(cat $D/esito_prima.md5 2>/dev/null)" = "$MD" ] || rm -f $D/esito_prima.json
 fase esame_prima
-[ -f $D/esito_prima.json ] || { VALUTA_PROG=$D/valuta_prog python3 aehtra_valuta.py $D/prova.jsonl $D/esito_prima.json >> $D/log.txt 2>&1; dico "prima: $(tail -1 $D/log.txt)"; }; echo $MD > $D/esito_prima.md5
+if [ -f $D/esito_prima.json ]; then dico "prima: $(python3 -c "import json;e=json.load(open('$D/esito_prima.json'));print(f\"{e.get('somma',0)} su {e.get('su',0)} | quotidiano {e.get('quotidiano',0)} su {e.get('quotidiano_su',0)}\")") (dall'esame precedente)"
+else VALUTA_PROG=$D/valuta_prog python3 aehtra_valuta.py $D/prova.jsonl $D/esito_prima.json >> $D/log.txt 2>&1; dico "prima: $(tail -1 $D/log.txt)"; fi; echo $MD > $D/esito_prima.md5
 PID=$(pgrep -f 'uvicorn aehtra_server:app' | head -1)
 if [ -n "$PID" ]; then tr '\0' '\n' < /proc/$PID/environ | grep -E '^(MODELLO|ADATTATORE|AFFINITY_TOKEN|MODELLO_HF|HF_[A-Z_]*)=' > $D/envs; fi
 ENVS=$(tr '\n' ' ' < $D/envs)
@@ -153,6 +154,11 @@ if riavvia; then
   mkdir -p $D/esami; T=$(date +%m%d_%H%M); cp $D/esito_prima.json $D/esami/${T}_${PEZZO:-lotto}_prima.json; cp $D/esito_dopo.json $D/esami/${T}_${PEZZO:-lotto}_dopo.json
   [ "${Q1:-0}" -gt 0 ] && dico "uso comune: $Q1 -> $Q2"
   [ "${G1:-0}" -gt 0 ] || [ "${G2:-0}" -gt 0 ] && dico "scrittura: $G1 -> $G2"
+  # 2/12/2026: voti per materia (prima -> dopo), letti dal pannello admin dell'app
+  AREE=$(python3 -c "
+import json
+a=json.load(open('$D/esito_prima.json')).get('quotidiano_aree') or {}; b=json.load(open('$D/esito_dopo.json')).get('quotidiano_aree') or {}
+print(', '.join(f'{k} {a.get(k,[0,0])[0]}->{v[0]}/{v[1]}' for k,v in b.items()))" 2>/dev/null); [ -n "$AREE" ] && dico "aree: $AREE"
   if [ "$N2" -lt "$((P-3))" ] || [ "${Q2:-0}" -lt "$((${Q1:-0}-3))" ] || [ "${G2:-0}" -lt "$((${G1:-0}-1))" ]; then dico "${PEZZO:+$PEZZO }PEGGIORATA ($P -> $N2): rimetto l'adattatore di prima"; rimetti; riavvia; dico "tornata alla versione di prima"
   else dico "${PEZZO:+$PEZZO }TENUTA ($P -> $N2)"; cp $D/esito_dopo.json $D/esito_prima.json; fase salvataggio; [ -n "$PEZZO" ] && cat $D/nuovi.jsonl >> $D/fatti.jsonl; if [ "$BERSAGLIO" = "affinity" ]; then rm -rf $B/adattatori/affinity_backup_$(date +%m%d); cp -r $A $B/adattatori/affinity_backup_$(date +%m%d); dico "adattatore AFFINITY tenuto sul pod (copia in adattatori/affinity_backup_$(date +%m%d))"; else ( cd $B/script && ADATTATORE=$A python3 aehtra_adattatore.py salva "lotto $(date +%d/%m) ${PEZZO:-01-05} $P -> $N2" >> $D/log.txt 2>&1 && dico "adattatore nuovo salvato sul server" || dico "ATTENZIONE: adattatore non salvato sul server" ); cat $D/coda.jsonl >> $B/feedback/esempi_imparati.jsonl 2>/dev/null; cat $D/nuovi.jsonl >> $B/feedback/esempi_imparati.jsonl; fi; rm -f $D/coda.jsonl
     # i file dell'app addestrati non si ripropongono

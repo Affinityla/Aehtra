@@ -21,7 +21,8 @@ Future<void> apriAdmin(BuildContext context, Aehtra aehtra) => showModalBottomSh
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => ConIndietro(child: _Admin(aehtra)),
+      // sfondo trasparente: il tasto «Indietro» finirebbe fuori dal pannello (c'è già «Chiudi»), resta il gesto
+      builder: (_) => ConIndietro(tasto: false, child: _Admin(aehtra)),
     );
 
 class _Admin extends StatefulWidget {
