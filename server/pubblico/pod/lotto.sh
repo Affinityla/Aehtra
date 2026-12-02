@@ -41,7 +41,7 @@ trap 'riaccendi_voce; [ -f $D/fase ] && fine_prog "Fermato (errore o interruzion
 for f in aehtra_addestra.py aehtra_valuta.py aehtra_server.py progresso.py aehtra_dividi.py voce_avvia.sh; do curl -fsSL "$S/pod/$f" -o "$f.nuovo" && mv "$f.nuovo" "$f"; done
 # I dati non stanno più nella repo pubblica: si caricano a mano in /workspace/dati_privati (*.jsonl; prova.jsonl = prova esclusa)
 PRIV=/workspace/dati_privati
-mkdir -p $PRIV; [ "$PEZZO" = "caricati" ] || ls $PRIV/*.jsonl > /dev/null 2>&1 || { dico "ERRORE: nessun dato in $PRIV"; exit 1; }
+mkdir -p $PRIV; [ "$PEZZO" = "caricati" ] || [ "$PEZZO" = "esame" ] || ls $PRIV/*.jsonl > /dev/null 2>&1 || { dico "ERRORE: nessun dato in $PRIV"; exit 1; }
 # esame di riserva (2/12/2026): dai file del pod si prendono solo le domande del proprio cervello
 # (prova.jsonl = indovinare la parola, va ad AFFINITY; prova_quotidiano.jsonl = uso comune, va ad Aethra)
 python3 aehtra_dividi.py $BERSAGLIO esame $D/prova.jsonl $PRIV/prova.jsonl $PRIV/prova_quotidiano.jsonl > /dev/null 2>&1 || : > $D/prova.jsonl
@@ -60,6 +60,20 @@ PY
 # anche l'esame caricato dall'app si filtra: dentro restano solo le domande del proprio cervello
 [ -s $D/prova.jsonl ] && python3 aehtra_dividi.py $BERSAGLIO esame $D/prova_filtrata.jsonl $D/prova.jsonl > /dev/null 2>&1 && [ -s $D/prova_filtrata.jsonl ] && mv $D/prova_filtrata.jsonl $D/prova.jsonl
 [ -s $D/prova.jsonl ] || { dico "ERRORE: manca l'esame (prova.jsonl): caricalo dall'app come «esame»"; exit 1; }
+# SOLO_ESAME=1 (2/12/2026, tasto «Fai solo l'esame» nell'app): esame dell'adattatore attuale e basta
+if [ "$SOLO_ESAME" = "1" ]; then
+  fase esame_prima
+  rm -f $D/esito_prima.json
+  VALUTA_PROG=$D/valuta_prog python3 aehtra_valuta.py $D/prova.jsonl $D/esito_prima.json >> $D/log.txt 2>&1 || { dico "ERRORE: l'esame non è riuscito: $(tail -2 $D/log.txt | tr '\n' ' ' | cut -c1-200)"; fine_prog "Errore"; exit 1; }
+  md5sum < $D/prova.jsonl | cut -c1-32 > $D/esito_prima.md5
+  dico "prima: $(tail -1 $D/log.txt)"
+  AREE=$(python3 -c "
+import json
+a=json.load(open('$D/esito_prima.json')).get('quotidiano_aree') or {}
+print(', '.join(f'{k} {v[0]}->{v[0]}/{v[1]}' for k,v in a.items()))" 2>/dev/null); [ -n "$AREE" ] && dico "aree: $AREE"
+  mkdir -p $D/esami; cp $D/esito_prima.json $D/esami/$(date +%m%d_%H%M)_solo_esame.json
+  dico "SOLO ESAME"; fine_prog "Esame fatto"; dico "FINE pezzo esame"; exit 0
+fi
 # PEZZO=caricati: i file caricati dall'app e approvati dall'admin si scaricano dal server (1/12/2026)
 if [ "$PEZZO" = "caricati" ]; then
   python3 - "$S" "$PRIV" "$D" <<'PY'

@@ -599,3 +599,20 @@ def lotto_avvia(request: Request):
            "PEZZO=caricati EPOCHE=2 BERSAGLIO=affinity bash lotto_app.sh > /workspace/lotto_app_affinity.log 2>&1")
     subprocess.Popen(["bash", "-c", cmd], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return {"ok": True}
+
+
+@app.post("/lotto/esame")
+def lotto_esame(request: Request):
+    import subprocess
+    tok = os.environ.get("AFFINITY_TOKEN", "")
+    if not tok or request.headers.get("x-token") != tok:
+        return Response(status_code=403, content='{"ok":false,"errore":"chiave sbagliata"}', media_type="application/json")
+    gira = subprocess.run("pgrep -f 'lotto[^ ]*\\.sh' | head -1", shell=True, capture_output=True, text=True).stdout.strip()
+    if gira:
+        return {"ok": False, "errore": "C'è già un addestramento in corso."}
+    s = os.environ.get("AFFINITY_URL", "https://aehtra.giveme1m.it")
+    # 2/12/2026: solo l'esame di Aethra, senza addestrare né toccare l'adattatore
+    cmd = (f"cd /workspace/aehtra/script && curl -fsSL {s}/pod/lotto.sh -o lotto_app.sh && "
+           "PEZZO=esame SOLO_ESAME=1 BERSAGLIO=aethra bash lotto_app.sh > /workspace/lotto_esame.log 2>&1")
+    subprocess.Popen(["bash", "-c", cmd], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return {"ok": True}

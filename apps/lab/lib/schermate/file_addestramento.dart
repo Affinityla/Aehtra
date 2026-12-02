@@ -256,6 +256,30 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
     await _leggiProgresso();
   }
 
+  Future<void> _soloEsame() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Fare solo l\'esame?'),
+        content: const Text('Aethra risponde alle domande dell\'esame così com\'è adesso: niente addestramento, '
+            'l\'adattatore non si tocca. Dura qualche minuto e la chat resta attiva. Il risultato compare in «Com\'è andata».'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annulla')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Fai l\'esame')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final r = await _http.post(_u('/api/aehtra/esame-adesso')).timeout(const Duration(seconds: 40));
+      final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+      _avviso(j['ok'] == true ? 'Esame partito: il risultato compare qui sotto.' : (j['errore']?.toString() ?? 'Non è partito.'));
+    } catch (_) {
+      _avviso('Il server non risponde.');
+    }
+    await _leggiProgresso();
+  }
+
   // ---------------- disegno ----------------
   String _ora(String? iso) {
     final d = DateTime.tryParse(iso ?? '')?.toLocal();
@@ -310,6 +334,7 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
     // l'ultimo registro non arriva alla fine e il pod non lavora più: si è fermato a metà
     if (v.esito == 'in corso' && !_inCorso) v.esito = 'interrotto';
     final (Color colore, String titolo) = switch (v.esito) {
+      'esame' => (kOro, 'Solo esame: nessun addestramento, adattatore non toccato'),
       'interrotto' => (Colors.orangeAccent, 'Interrotto prima della fine (pod spento o migrato): l\'ultimo esame resta valido'),
       'in corso' => (kOro, 'In corso: ${v.passo}'),
       'migliorata' => (Colors.lightGreenAccent, 'Sta andando bene: è migliorata'),
@@ -325,7 +350,7 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
       final d = v.dopo == null ? null : v.dopo!.$1 - v.prima!.$1;
       righe.add(Text(
           'Esame: ${v.prima!.$1} su ${v.prima!.$2}'
-          '${v.dopo == null ? ' (prima dell\'addestramento)' : ' → ${v.dopo!.$1} su ${v.dopo!.$2}  (${d! > 0 ? '+' : ''}$d)'}',
+          '${v.dopo == null ? (v.esito == 'esame' ? '' : ' (prima dell\'addestramento)') : ' → ${v.dopo!.$1} su ${v.dopo!.$2}  (${d! > 0 ? '+' : ''}$d)'}',
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)));
     }
     final dett = [
@@ -433,6 +458,12 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
           icon: const Icon(Icons.model_training, size: 18),
           onPressed: esempi > 0 && !attivo ? _addestraAdesso : null,
           label: Text(attivo ? 'Addestramento in corso' : 'Addestra adesso ($esempi esempi)'),
+        ),
+        // 2/12/2026: solo l'esame di Aethra, per vedere come va senza addestrarla
+        OutlinedButton.icon(
+          icon: const Icon(Icons.fact_check_outlined, size: 18),
+          onPressed: attivo ? null : _soloEsame,
+          label: const Text('Fai solo l\'esame'),
         ),
       ]),
       _barraProgresso(),
@@ -564,6 +595,8 @@ class Valutazione {
           final x = RegExp(r'^(.+) (\d+)->(\d+)/(\d+)$').firstMatch(a.trim());
           if (x != null) v.aree.add(Materia(x[1]!, int.parse(x[2]!), int.parse(x[3]!), int.parse(x[4]!)));
         }
+      } else if (t == 'SOLO ESAME') {
+        v.esito = 'esame';
       } else if (t.contains('TENUTA')) {
         final p = v.prima?.$1 ?? 0, d = v.dopo?.$1 ?? p;
         v.esito = d > p ? 'migliorata' : d == p ? 'stabile' : 'tenuta';
