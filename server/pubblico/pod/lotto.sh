@@ -154,7 +154,11 @@ MEM=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/n
 # la voce (~5-6 GB) si mette in pausa durante l'addestramento se la scheda non è da 80 GB: con esempi
 # lunghi l'addestramento da solo arriva quasi a riempire una A40 (visto il 2/12 con i casi Detective)
 if [ "${MEM:-0}" -lt 60000 ] && pgrep -f 'aehtra_voce.py' > /dev/null; then pkill -f 'aehtra_voce.py'; sleep 5; VOCE_PAUSA=1; dico "voce in pausa durante l'addestramento"; fi
-if [ "${MEM:-0}" -ge 60000 ]; then export GC=0; dico "GPU da ${MEM} MB: Aehtra resta accesa"
+# 3/12/2026: con esempi lunghi (gialli Detective, ~3.000 token) anche 80 GB senza checkpointing finiscono la memoria
+# (Aehtra accesa + voce + addestramento): sopra i 6.000 caratteri per esempio il checkpointing resta acceso.
+LUNGO=$(python3 -c "import sys; print(max((len(r) for r in open(sys.argv[1], encoding='utf-8')), default=0))" $D/dati.jsonl 2>/dev/null)
+if [ "${MEM:-0}" -ge 60000 ] && [ "${LUNGO:-0}" -gt 6000 ]; then dico "GPU da ${MEM} MB ma esempi lunghi (${LUNGO} caratteri): Aehtra resta accesa, addestramento con checkpointing"
+elif [ "${MEM:-0}" -ge 60000 ]; then export GC=0; dico "GPU da ${MEM} MB: Aehtra resta accesa"
 elif [ "${MEM:-0}" -ge 40000 ]; then dico "GPU da ${MEM} MB: Aehtra resta accesa (addestramento con checkpointing)"
 else pkill -f 'uvicorn aehtra_server:app'; sleep 8; dico "Aehtra spenta per addestrare"; fi
 [ -f $D/prova8_ok ] || PROVA=8 python3 aehtra_addestra.py >> $D/log.txt 2>&1 || { dico "ERRORE nella prova a 8 passi: $(tail -3 $D/log.txt | tr '\n' ' ' | cut -c1-300)"; cat $D/coda.jsonl >> $Q 2>/dev/null; rm -f $D/coda.jsonl; riavvia; dico "Aehtra riaccesa senza modifiche"; kill $SVEGLIA; exit 1; }
