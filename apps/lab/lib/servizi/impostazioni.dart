@@ -2,7 +2,7 @@ import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/services.dart';
 
 /// Versione dell'app mostrata nella schermata «Novità».
-const kVersioneApp = '0.18.15';
+const kVersioneApp = '0.18.16';
 
 /// Le novità di questa versione (schermata «Novità», una volta sola per versione).
 /// REGOLA (Andrei, 2/12/2026): in [kNovita] solo novità del chatbot, cioè cose che
@@ -17,6 +17,7 @@ const kNovita = <String>[
 // Novità di sistema (pannello admin, pod, addestramento, costi): le vede solo l'admin,
 // nello stesso pannello, sotto quelle della chat (2/12/2026, richiesta di Andrei).
 const kNovitaAdmin = <String>[
+  'Addestramento: se il pod si ferma o viene migrato a metà, il tasto «Addestra adesso» non resta più bloccato su «in corso».',
   'Addestramento: nuova scheda «Com\'è andata» con esame prima e dopo, perdita, voti per materia e verdetto colorato.',
   'Pod: tasti «Copia nome» e «Incolla» nella conferma per eliminare un pod.',
   'Pannello admin: il tasto «Indietro» non finisce più sopra la barra della chat (resta il gesto dal bordo e «Chiudi»).',

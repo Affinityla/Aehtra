@@ -85,6 +85,16 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
     } catch (_) {}
   }
 
+  /// Addestramento davvero in corso: «attivo» e aggiornato da meno di 10 minuti.
+  /// Se il pod si spegne o viene migrato a metà, l'ultimo stato resta «attivo» per sempre:
+  /// senza questo controllo il tasto «Addestra adesso» restava bloccato (2/12/2026).
+  bool get _inCorso {
+    final p = _prog;
+    if (p == null || p['attivo'] != true) return false;
+    final q = DateTime.tryParse(p['quando']?.toString() ?? '');
+    return q == null || DateTime.now().difference(q.toLocal()).inMinutes < 10;
+  }
+
   void _avviso(String t) {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
   }
@@ -256,7 +266,8 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
   Widget _barraProgresso() {
     final p = _prog;
     if (p == null) return const SizedBox.shrink();
-    final attivo = p['attivo'] == true;
+    final attivo = _inCorso;
+    final fermo = p['attivo'] == true && !attivo; // diceva «in corso» ma il pod non manda più notizie
     final perc = (p['percentuale'] as num?)?.toDouble() ?? 0;
     final quando = DateTime.tryParse(p['quando']?.toString() ?? '');
     final vecchio = quando != null && DateTime.now().difference(quando.toLocal()).inMinutes > 3;
@@ -268,7 +279,7 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(
-            child: Text(attivo ? 'Addestramento in corso${(p['pezzo'] ?? '') != '' ? ' · ${p['pezzo']}' : ''}' : 'Ultimo addestramento: ${p['fase']}',
+            child: Text(attivo ? 'Addestramento in corso${(p['pezzo'] ?? '') != '' ? ' · ${p['pezzo']}' : ''}' : fermo ? 'Ultimo addestramento: interrotto (il pod non risponde più)' : 'Ultimo addestramento: ${p['fase']}',
                 style: const TextStyle(color: kOro, fontWeight: FontWeight.w700)),
           ),
           Text('${perc.toStringAsFixed(perc >= 10 ? 0 : 1).replaceAll('.', ',')}%', style: const TextStyle(color: kOro, fontWeight: FontWeight.w800, fontSize: 18)),
@@ -296,7 +307,10 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
   Widget _schedaValutazione(Valutazione? v, String chi) {
     if (v == null) return const SizedBox.shrink();
     if (v.quando != null && DateTime.now().difference(v.quando!).inDays >= 3) return const SizedBox.shrink();
+    // l'ultimo registro non arriva alla fine e il pod non lavora più: si è fermato a metà
+    if (v.esito == 'in corso' && !_inCorso) v.esito = 'interrotto';
     final (Color colore, String titolo) = switch (v.esito) {
+      'interrotto' => (Colors.orangeAccent, 'Interrotto prima della fine (pod spento o migrato): l\'ultimo esame resta valido'),
       'in corso' => (kOro, 'In corso: ${v.passo}'),
       'migliorata' => (Colors.lightGreenAccent, 'Sta andando bene: è migliorata'),
       'stabile' => (Colors.lightGreenAccent, 'Bene: non ha perso niente'),
@@ -394,7 +408,7 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
   Widget build(BuildContext context) {
     if (_chiave.isEmpty) return const SizedBox.shrink();
     final esempi = (_approvati['esempi'] as num?) ?? 0;
-    final attivo = _prog?['attivo'] == true;
+    final attivo = _inCorso;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Padding(
         padding: EdgeInsets.only(top: 14, bottom: 6),
