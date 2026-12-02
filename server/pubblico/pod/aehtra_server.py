@@ -305,7 +305,7 @@ def _chat_vllm(msgs, req):
     corpo = json.dumps({
         "model": "aehtra",
         "messages": msgs,
-        "max_tokens": min(int(req.max_tokens or 300), int(os.environ.get("MAX_TOKENS", "1500"))),
+        "max_tokens": min(int(req.max_tokens or 300), int(os.environ.get("MAX_TOKENS", "2600"))),
         "temperature": max(req.temperature or 0.7, 0.0),
         "stream": bool(req.stream),
         "chat_template_kwargs": {"enable_thinking": False},
@@ -537,7 +537,7 @@ def _rispondi(req: RichiestaChat, adattatore=None):
         enc = tok(enc, return_tensors="pt")
     enc = {k: v.to(model.device) for k, v in enc.items()}
     parametri = dict(
-        max_new_tokens=min(int(req.max_tokens or 300), int(os.environ.get("MAX_TOKENS", "1500"))),
+        max_new_tokens=min(int(req.max_tokens or 300), int(os.environ.get("MAX_TOKENS", "2600"))),
         do_sample=(req.temperature or 0) > 0.01,
         temperature=max(req.temperature or 0.7, 0.01),
         eos_token_id=_fine_turno(tok) or None,

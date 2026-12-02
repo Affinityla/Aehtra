@@ -11,7 +11,10 @@ Cosa fa, finché il pod è acceso:
     i vecchi enigmi senza categoria e rivede quelli rimandati dall'admin;
   - ogni 10 minuti: revisioni e «Crea enigmi ora» chiesto dal pannello admin;
   - ogni ENIGMI_ORE ore (predefinito 1): un lotto nuovo (la pausa decisa
-    dall'admin viene rispettata dentro crea_enigmi).
+    dall'admin viene rispettata dentro crea_enigmi);
+  - ogni 10 minuti anche i casi del Detective (2/12/2026): un giallo per giro,
+    al massimo CASI_AL_GIORNO al giorno e CASI_IN_CODA in attesa dell'admin,
+    più la riscrittura di quelli segnalati.
 Se il server è fermo (riaddestramento, riavvio), salta il giro e riprova dopo.
 
 Cartella: $AEHTRA_DIR/enigmi  →  stato.json (letto da /enigmi/stato del server)
@@ -20,6 +23,7 @@ Per tornare a com'era prima: ENIGMI_SEPARATI=0 nelle variabili del pod.
 """
 import json
 import os
+import re
 import time
 import traceback
 
@@ -127,6 +131,232 @@ def rivedi(id_modello):
     aggiungi("rivisti_totale", n)
 
 
+
+# ---------------------------------------------------------------- casi del Detective (2/12/2026)
+# Gialli preparati qui come gli enigmi: pochi al giorno, controllati e poi approvati dall'admin
+# nel pannello del gioco. Prima di caricarli Aethra prova a risolverli conoscendo solo i
+# sospettati e gli indizi veri: se non trova il colpevole il caso è irrisolvibile e si butta.
+CASI_AL_GIORNO = int(os.environ.get("CASI_AL_GIORNO", "4"))
+CASI_IN_CODA = int(os.environ.get("CASI_IN_CODA", "4"))  # oltre questi «da approvare» non se ne fanno altri
+TEMI_CASI = ["un museo di notte", "un treno per Venezia", "una villa sul lago", "un circo", "una nave da crociera",
+             "un castello in montagna", "un teatro dell'opera", "una pasticceria di paese", "un osservatorio astronomico",
+             "una scuola di danza", "un rifugio in alta quota", "una fiera di paese", "una biblioteca antica", "un vigneto in Toscana",
+             "un hotel al mare", "uno studio di registrazione", "un mercato di Natale", "una gara di cucina"]
+
+
+def _testo_modello(prompt, massimo=2500, temperatura=0.8):
+    r = A.http("POST", f"http://127.0.0.1:{A.PORTA}{A.STRADA_ENIGMI}", {
+        "model": A.NOME, "messages": [{"role": "user", "content": prompt + " /no_think"}],
+        "temperature": temperatura, "max_tokens": massimo,
+    }, attesa=900)
+    t = r["choices"][0]["message"]["content"]
+    return re.sub(r"<think>[\s\S]*?(</think>|$)", "", t).strip()
+
+
+def _json_oggetto(t):
+    i, k = t.find("{"), t.rfind("}")
+    if i < 0 or k <= i:
+        return None
+    try:
+        v = json.loads(t[i:k + 1])
+        return v if isinstance(v, dict) else None
+    except json.JSONDecodeError:
+        return None
+
+
+def _nomina(testo, nome):
+    n = (nome or "").strip().split(" ")[0].lower()
+    return len(n) >= 2 and re.search(r"(?<![a-zà-ÿ])" + re.escape(n) + r"(?![a-zà-ÿ])", (testo or "").lower()) is not None
+
+
+FORMATO_CASO = ('Rispondi SOLO con JSON {"titolo": "...", "intro": "...", "sospettati": [{"nome": "...", "ruolo": "..."}], '
+                '"colpevole": "...", "movente": "...", "moventi_falsi": ["...", "..."], "capitoli": [{"testo": "...", "parola": "...", '
+                '"aiuto": "...", "indizi": [{"testo": "...", "vero": true}]}], "finale": "..."}.')
+
+REGOLE_CASO = (
+    "Scrivi SOLO in italiano semplice, adatto a tutti (niente violenza esplicita, niente parole inglesi o di altre lingue, niente corsivi o simboli). "
+    "Prima decidi chi è il colpevole, perché l'ha fatto e quali indizi lo tradiscono; poi scrivi la storia. "
+    "Dai: un titolo; un'introduzione di due frasi sul mistero; 4 sospettati con nome italiano diverso e un ruolo breve; "
+    "il nome del colpevole (uno dei 4); il movente vero in una frase; 2 moventi falsi ma credibili. "
+    "Poi 4 capitoli in ordine. Ogni capitolo ha 3 frasi di racconto in cui UNA parola chiave (un sostantivo comune, diversa negli altri capitoli) "
+    "è sostituita da tre trattini bassi ___ una volta sola, la parola chiave, un aiuto breve su quella parola che non la contiene, "
+    "e 2 o 3 indizi: brevi osservazioni del detective, ognuna con \"vero\": true se porta davvero al colpevole, false se è una pista falsa che fa sospettare un altro. "
+    "In tutto almeno 4 indizi veri e 3 falsi. Nessun indizio vero contiene il nome del colpevole: solo insieme permettono di capire chi è, "
+    "e una persona attenta deve poterci arrivare. Le piste false devono essere credibili ma, guardando bene, non reggere. "
+    "Infine \"finale\": una o due frasi che uniscono gli indizi veri e indicano il colpevole senza nominarlo. ")
+
+
+def pulisci_caso(j, tema):
+    """Controlli come quelli dell'app: restituisce il caso pronto per il server, o (None, motivo)."""
+    if not j:
+        return None, "non è JSON"
+    s = lambda x: re.sub(r"\s+", " ", str(x if x is not None else "")).strip()
+    tutto = json.dumps(j, ensure_ascii=False)
+    if A.INADATTE.search(tutto):
+        return None, "contenuto inadatto"
+    if re.search(r"[Ѐ-ӿ֐-ۿ぀-ヿ㐀-鿿가-힯]", tutto):
+        return None, "altre scritture"
+    sospettati, visti = [], set()
+    for x in j.get("sospettati") or []:
+        if isinstance(x, dict) and s(x.get("nome")) and s(x.get("nome")).lower() not in visti:
+            visti.add(s(x.get("nome")).lower())
+            sospettati.append({"nome": s(x["nome"])[:40], "ruolo": s(x.get("ruolo"))[:80]})
+    colp = next((x["nome"] for x in sospettati if x["nome"].lower() == s(j.get("colpevole")).lower() or _nomina(s(j.get("colpevole")), x["nome"])), None)
+    if len(sospettati) < 3 or not colp:
+        return None, "sospettati o colpevole"
+    capitoli, parole = [], set()
+    for c in j.get("capitoli") or []:
+        if not isinstance(c, dict):
+            continue
+        testo = re.sub(r"_{3,}", "___", s(c.get("testo")))
+        parola = s(c.get("parola")).lower()
+        aiuto = s(c.get("aiuto"))
+        ok = (testo.count("___") == 1 and re.fullmatch(r"[a-zà-ÿ']{2,30}", parola or "-") and parola not in parole
+              and A.radice(parola) not in testo.replace("___", "").lower() and aiuto and A.radice(parola) not in aiuto.lower())
+        if ok:
+            parole.add(parola)
+        else:
+            if "___" in testo:
+                if not re.fullmatch(r"[a-zà-ÿ']{2,30}", parola or "-"):
+                    continue
+                testo = testo.replace("___", parola)
+            parola, aiuto = None, ""
+        indizi = []
+        for i in c.get("indizi") or []:
+            if not isinstance(i, dict) or not s(i.get("testo")):
+                continue
+            vero = i.get("vero") is True or s(i.get("vero")).lower() == "true"
+            if vero and _nomina(i["testo"], colp):
+                continue
+            indizi.append({"testo": s(i["testo"])[:300], "vero": vero})
+        capitoli.append({"testo": testo, "parola": parola, "aiuto": aiuto, "indizi": indizi[:3]})
+    tutti = [i for c in capitoli for i in c["indizi"]]
+    if len(capitoli) < 3 or sum(i["vero"] for i in tutti) < 3 or sum(not i["vero"] for i in tutti) < 2:
+        return None, "capitoli o indizi"
+    finale = s(j.get("finale"))
+    if not finale or _nomina(finale, colp):
+        finale = "Messi insieme: " + "; ".join(i["testo"].rstrip(".!") for i in tutti if i["vero"]) + "."
+    falsi = [s(m) for m in (j.get("moventi_falsi") or j.get("moventiFalsi") or []) if s(m) and s(m) != s(j.get("movente"))]
+    return {"titolo": s(j.get("titolo"))[:80], "intro": s(j.get("intro"))[:500], "tema": tema, "sospettati": sospettati[:5],
+            "colpevole": colp, "movente": s(j.get("movente"))[:300], "moventiFalsi": falsi[:2], "capitoli": capitoli[:5],
+            "finale": finale}, None
+
+
+def verifica_caso(caso):
+    """Aethra fa la detective: conosce solo intro, sospettati e indizi veri. Deve trovare il colpevole."""
+    veri = [i["testo"] for c in caso["capitoli"] for i in c["indizi"] if i["vero"]]
+    prompt = ("Sei una detective. " + caso["intro"] + "\nSospettati: "
+              + "; ".join(f"{x['nome']} ({x['ruolo']})" for x in caso["sospettati"])
+              + "\nIndizi certi:\n" + "\n".join("- " + v for v in veri)
+              + '\nChi è il colpevole? Ragiona sugli indizi e rispondi SOLO con JSON {"colpevole": "nome", "perche": "una frase"}.')
+    try:
+        j = _json_oggetto(_testo_modello(prompt, massimo=300, temperatura=0.2)) or {}
+    except Exception as e:
+        log("Verifica del caso non riuscita:", e)
+        return None
+    risposta = str(j.get("colpevole", "")).strip()
+    return {"risposta": risposta[:40], "giusta": _nomina(risposta, caso["colpevole"]) or risposta.lower() == caso["colpevole"].lower()}
+
+
+def errori_casi(dati):
+    er = (dati or {}).get("errori") or []
+    if not er:
+        return ""
+    return ("Errori che hai già fatto nei gialli e che NON devi ripetere:\n"
+            + "\n".join(f"- «{x.get('titolo')}», {x.get('dove')}: {x.get('motivo')}" for x in er[-10:]) + "\n")
+
+
+def scrivi_caso(tema, dati, prove=3):
+    evita = (dati or {}).get("titoli") or []
+    for prova in range(prove):
+        prompt = ("Sei Aethra e scrivi un giallo per il gioco AFFINITY, ambientato in «" + tema + "». " + REGOLE_CASO
+                  + errori_casi(dati)
+                  + (("Non usare questi titoli già scritti: " + ", ".join(evita[-40:]) + ". ") if evita else "")
+                  + FORMATO_CASO)
+        try:
+            caso, motivo = pulisci_caso(_json_oggetto(_testo_modello(prompt)), tema)
+        except Exception as e:
+            caso, motivo = None, f"risposta non valida ({e})"
+        if not caso:
+            log(f"Caso su «{tema}» scartato ({motivo}), prova {prova + 1}.")
+            continue
+        v = verifica_caso(caso)
+        if v and not v["giusta"]:
+            log(f"Caso «{caso['titolo']}» scartato: dagli indizi veri ho capito «{v['risposta']}», non {caso['colpevole']}.")
+            continue
+        if v:
+            caso["verifica"] = v
+        return caso
+    return None
+
+
+def casi_dal_server():
+    try:
+        return A.http("GET", f"{A.SERVER}/api/casi-da-rivedere?k={A.TOKEN_URL}")
+    except Exception as e:
+        log("Casi: stato non letto dal server:", e)
+        return None
+
+
+def crea_casi():
+    """Un caso per giro, finché la coda «da approvare» è corta e non si è superata la quota del giorno."""
+    if A.enigmi_in_pausa():
+        return 0
+    dati = casi_dal_server()
+    if dati is None:
+        return 0
+    oggi = time.strftime("%Y-%m-%d")
+    st = leggi_stato().get("casi_oggi") or {}
+    fatti = st.get("n", 0) if st.get("data") == oggi else 0
+    if fatti >= CASI_AL_GIORNO or (dati.get("conta") or {}).get("nuovo", 0) >= CASI_IN_CODA:
+        return 0
+    tema = TEMI_CASI[(int(time.time() // 3600) + fatti) % len(TEMI_CASI)]
+    caso = scrivi_caso(tema, dati)
+    scrivi_stato(casi_oggi={"data": oggi, "n": fatti + (1 if caso else 0)})
+    if not caso:
+        return 0
+    r = A.http("POST", f"{A.SERVER}/api/casi?k={A.TOKEN_URL}", [caso])
+    log(f"Caso caricato: «{caso['titolo']}» (salvati {r.get('salvati')}, in coda {r.get('conta')})")
+    aggiungi("casi_totale", r.get("salvati") or 0)
+    return r.get("salvati") or 0
+
+
+def rivedi_casi():
+    """I casi segnalati dall'admin: Aethra li riscrive tenendo conto del perché."""
+    dati = casi_dal_server()
+    n = 0
+    for v in (dati or {}).get("casi") or []:
+        motivi = "\n".join(f"- {x.get('dove')}: {x.get('motivo')}" for x in v.get("segnalati") or [])
+        vecchio = {k: v.get(k) for k in ("titolo", "intro", "sospettati", "colpevole", "movente", "moventiFalsi", "capitoli", "finale")}
+        prompt = ("Sei Aethra. L'admin ha letto questo tuo giallo e ha trovato dei problemi:\n" + motivi
+                  + "\nRiscrivi il giallo correggendo questi problemi (puoi cambiare quello che serve, ma tieni lo stesso titolo). "
+                  + REGOLE_CASO + "\nGiallo da correggere: " + json.dumps(vecchio, ensure_ascii=False) + "\n" + FORMATO_CASO)
+        caso = None
+        for _ in range(2):
+            try:
+                caso, motivo = pulisci_caso(_json_oggetto(_testo_modello(prompt)), v.get("tema", ""))
+            except Exception as e:
+                caso, motivo = None, str(e)
+            if caso:
+                ver = verifica_caso(caso)
+                if ver and not ver["giusta"]:
+                    caso = None
+                    continue
+                if ver:
+                    caso["verifica"] = ver
+                break
+        if not caso:
+            log(f"Caso «{v.get('titolo')}» non riscritto, riprovo al prossimo giro.")
+            continue
+        caso["titolo"] = v.get("titolo") or caso["titolo"]
+        try:
+            A.http("POST", f"{A.SERVER}/api/casi-rivisto?k={A.TOKEN_URL}", {"id": v["id"], "caso": caso})
+            n += 1
+            log(f"Caso «{caso['titolo']}» riscritto e rimandato all'admin.")
+        except Exception as e:
+            log("Caso riscritto non caricato:", e)
+    return n
+
 def main():
     if not A.TOKEN:
         raise SystemExit("Manca AFFINITY_TOKEN: impostalo nelle variabili del pod.")
@@ -156,6 +386,8 @@ def main():
         scrivi_stato(giri=giri, server="pronto", strada=A.STRADA_ENIGMI)
         rivedi(id_modello)
         richiesta_admin(id_modello)
+        passo("Revisione casi", rivedi_casi)
+        passo("Casi del Detective", crea_casi)
         if time.time() - ultimo_lotto >= A.ENIGMI_OGNI:
             ultimo_lotto = time.time()
             n = crea_lotto(id_modello)
