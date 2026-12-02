@@ -32,6 +32,8 @@ class ChatPage extends StatefulWidget {
 
 class _ChatPageState extends State<ChatPage> {
   final _msgs = <Msg>[];
+  /// Risposta di cui sono aperte le azioni (tocco prolungato): una sola alla volta.
+  Msg? _azioniAperte;
   final _ctl = TextEditingController();
   final _didascalia = TextEditingController();
   final _focus = FocusNode();
@@ -255,37 +257,27 @@ class _ChatPageState extends State<ChatPage> {
 
   void _vibra([String tipo = 'leggera']) => _imp?.vibra(tipo);
 
-  /// Tieni premuta una risposta: dici ad Aehtra se era giusta o la correggi.
-  Future<void> _valuta(Msg x) async {
+  /// Tocco prolungato su una risposta: le azioni compaiono (o spariscono) sotto
+  /// la stessa risposta, nel testo della chat, senza menu a tendina (2/12/2026).
+  void _alternaAzioni(Msg x) {
+    if (x.domanda == null) return;
+    _vibra('media');
+    setState(() => _azioniAperte = identical(_azioniAperte, x) ? null : x);
+  }
+
+  Future<void> _giusta(Msg x) async {
     final a = _aehtra;
     if (a == null || x.domanda == null) return;
-    _vibra('media');
-    final scelta = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: _t.barra,
-      builder: (c) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(
-            leading: const Icon(Icons.check_circle_outline, color: kOro),
-            title: const Text('È giusta'),
-            subtitle: const Text('Aethra la impara alla prossima accensione'),
-            onTap: () => Navigator.pop(c, 'giusta'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.edit_outlined, color: kViola),
-            title: const Text('Correggi'),
-            subtitle: const Text('Scrivi tu la risposta giusta'),
-            onTap: () => Navigator.pop(c, 'correggi'),
-          ),
-        ]),
-      ),
-    );
-    if (!mounted || scelta == null) return;
-    if (scelta == 'giusta') {
-      await a.conferma(x.domanda!, x.testo);
-      _avviso('Segnata come giusta 👍');
-      return;
-    }
+    _vibra('click');
+    await a.conferma(x.domanda!, x.testo);
+    _avviso('Segnata come giusta 👍');
+  }
+
+  /// Scrivi tu la risposta giusta: Aethra la impara alla prossima accensione.
+  Future<void> _correggi(Msg x) async {
+    final a = _aehtra;
+    if (a == null || x.domanda == null) return;
+    _vibra('click');
     final ctl = TextEditingController();
     final giusta = await showDialog<String>(
       context: context,
@@ -395,6 +387,7 @@ class _ChatPageState extends State<ChatPage> {
       _fotoInAttesa.clear();
       _didascalia.clear();
       _occupata = true;
+      _azioniAperte = null;
       _msgs.add(Msg(true, domanda, foto: foto));
       _msgs.add(Msg(false,
           foto.isNotEmpty ? 'Aethra sta guardando la foto…' : (riguarda ? 'Aethra riguarda la foto…' : 'Aethra sta pensando…'),
@@ -646,6 +639,7 @@ class _ChatPageState extends State<ChatPage> {
     _tts?.stop();
     setState(() {
       _msgs.clear();
+      _azioniAperte = null;
       _conv = null;
       _occupata = false;
       _fotoInAttesa.clear();
@@ -925,9 +919,11 @@ class _ChatPageState extends State<ChatPage> {
                     x,
                     scala: scala,
                     mostraTempo: _admin,
-                    onTieniPremuto: x.domanda == null ? null : () => _valuta(x),
+                    onTieniPremuto: x.domanda == null ? null : () => _alternaAzioni(x),
                     onRipetiFoto: x.io && x.foto.isNotEmpty ? () => _ripetiFoto(x) : null,
-                    azioni: (!x.io && !x.pensa && !x.inDiretta && x.domanda != null) ? _azioni(x, i == ultimaRisposta) : null,
+                    azioni: (!x.io && !x.pensa && !x.inDiretta && x.domanda != null && (x.riprova || identical(_azioniAperte, x)))
+                        ? _azioni(x, i == ultimaRisposta, completa: identical(_azioniAperte, x))
+                        : null,
                   );
                 },
               ),
@@ -974,8 +970,9 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  /// Le azioni sotto ogni risposta di Aethra.
-  Widget _azioni(Msg x, bool ultima) {
+  /// Le azioni sotto una risposta di Aethra: nascoste finché non si tiene premuta
+  /// la risposta. Solo «Riprova» resta sempre visibile quando la risposta è fallita.
+  Widget _azioni(Msg x, bool ultima, {bool completa = true}) {
     final t = _t;
     Widget tasto(IconData i, String aiuto, VoidCallback? f, {Color? colore}) => IconButton(
           icon: Icon(i, size: 18, color: colore ?? t.testo3),
@@ -998,6 +995,7 @@ class _ChatPageState extends State<ChatPage> {
               label: const Text('Riprova'),
             ),
           ),
+        if (completa) ...[
         tasto(x.voto == true ? Icons.thumb_up_alt : Icons.thumb_up_alt_outlined, 'Buona risposta', () => _vota(x, true),
             colore: x.voto == true ? kViola : null),
         tasto(x.voto == false ? Icons.thumb_down_alt : Icons.thumb_down_alt_outlined, 'Risposta da migliorare', () => _vota(x, false),
@@ -1006,10 +1004,13 @@ class _ChatPageState extends State<ChatPage> {
         tasto(Icons.ios_share, 'Condividi', () => _condividi(x.testo)),
         tasto(Icons.volume_up_outlined, 'Ascolta', () => _ascoltaRisposta(x)),
         if (ultima && !x.riprova) tasto(Icons.refresh_rounded, 'Chiedi di nuovo', _occupata ? null : () => _rigenera(x)),
+        tasto(Icons.check_circle_outline, 'È giusta', () => _giusta(x)),
+        tasto(Icons.edit_outlined, 'Correggi', () => _correggi(x)),
         tasto(Icons.flag_outlined, 'Segnala', () => _segnala(x)),
         if (_admin && ultima)
           tasto(Icons.help_outline, 'Perché? (admin)',
               _occupata ? null : () => _invia('Perché hai risposto così? Da dove prendi queste informazioni?')),
+        ],
       ]),
     );
   }

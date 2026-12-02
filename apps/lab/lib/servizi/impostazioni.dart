@@ -2,13 +2,13 @@ import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/services.dart';
 
 /// Versione dell'app mostrata nella schermata «Novità».
-const kVersioneApp = '0.18.0';
+const kVersioneApp = '0.18.1';
 
 /// Le novità di questa versione (schermata «Novità», una volta per versione).
 const kNovita = <String>[
   'Aethra ricorda la foto anche nelle domande dopo: «Altro?» ora funziona.',
   'Puoi mandare fino a 3 foto insieme, ritagliarle, ingrandirle e aggiungere una didascalia.',
-  'Sotto ogni risposta: pollice su/giù, copia, condividi, ascolta, chiedi di nuovo e segnala.',
+  'Tieni premuta una risposta: sotto compaiono pollici, copia, condividi, ascolta, chiedi di nuovo, correggi e segnala.',
   'Tasto per fermare la risposta mentre Aethra scrive.',
   'Le conversazioni restano salvate: scorri dal bordo sinistro per lo storico, con la ricerca.',
   'Nuovo menu con tono, lunghezza, tipo di risposta, lingua, tema e dimensione del testo.',
