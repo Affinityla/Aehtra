@@ -202,4 +202,102 @@ void main() {
     final testo = await a.battutaPersonaggio(p, 'riprova');
     expect(p.frasiDefault, contains(testo));
   });
+
+  test('la foto si riattacca alle 3 domande dopo, poi non più (2/12/2026)', () async {
+    final s = ServerFinto();
+    final a = await nuova(s, url: '');
+    List contenuto() => ((s.ultima!['messages'] as List).last['content'] is List)
+        ? (s.ultima!['messages'] as List).last['content'] as List
+        : const [];
+    bool istruzioneFoto() => (s.ultima!['messages'] as List).any((m) => m['content'] == Modello.istruzioniFoto);
+    await a.rispondi('Cosa vedi?', foto: ['data:image/jpeg;base64,AAA', 'data:image/jpeg;base64,BBB']);
+    expect(contenuto().where((p) => p['type'] == 'image_url').length, 2);
+    expect(istruzioneFoto(), isTrue);
+    for (final q in ['Altro?', 'E poi?', 'Cosa c\'è scritto?']) {
+      await a.rispondi(q);
+      expect(contenuto().where((p) => p['type'] == 'image_url').length, 2, reason: q);
+    }
+    await a.rispondi('Parliamo d\'altro');
+    expect(contenuto(), isEmpty);
+    expect(istruzioneFoto(), isFalse);
+    // nella cronologia mandata le foto stanno solo sull'ultima domanda
+    await a.rispondi('Ancora?', foto: ['data:image/jpeg;base64,CCC']);
+    final msgs = s.ultima!['messages'] as List;
+    expect(msgs.where((m) => m['content'] is List).length, 1);
+    a.nuovaChat();
+    expect(a.storia, isEmpty);
+    expect(a.haFotoRecenti, isFalse);
+  });
+
+  test('stile scelto nel menu: istruzione nel prompt e token giusti', () async {
+    final s = ServerFinto();
+    final a = await nuova(s, url: '');
+    await a.rispondi('Ciao');
+    expect((s.ultima!['messages'] as List).length, 3); // istruzioni + chi scrive + domanda
+    await a.stile.impostaLunghezza('breve');
+    await a.stile.impostaTono('formale');
+    await a.stile.impostaLingua('en');
+    await a.rispondi('Ciao di nuovo');
+    final sistema = (s.ultima!['messages'] as List).where((m) => m['role'] == 'system').map((m) => m['content']).join(' ');
+    expect(sistema, contains('breve'));
+    expect(sistema, contains('formale'));
+    expect(sistema, contains('English'));
+    expect(s.ultima!['max_tokens'], 250);
+    await a.rispondi('Una sola', lunghezza: 'una_frase');
+    expect(s.ultima!['max_tokens'], 120);
+  });
+
+  test('chiedi di nuovo: la vecchia risposta esce dalla cronologia', () async {
+    final s = ServerFinto();
+    final a = await nuova(s, url: '');
+    await a.rispondi('Ciao');
+    await a.rigenera('Ciao');
+    final msgs = s.ultima!['messages'] as List;
+    expect(msgs.where((m) => m['role'] == 'user').length, 1);
+    expect(msgs.where((m) => m['role'] == 'assistant').length, 0);
+    expect(a.storia.length, 2);
+  });
+
+  test('conversazioni salvate: elenco, ricerca, archivio, eliminazione', () async {
+    final c = Conversazioni(ArchivioInMemoria());
+    await c.salva(Conversazione('1', 'Ricetta pizza', 1, 10, [const MessaggioSalvato(true, 'come faccio la pizza?')]));
+    await c.salva(Conversazione('2', 'Turni', 2, 20, [const MessaggioSalvato(false, 'Ecco i turni di lunedì')]));
+    expect(c.elenco().map((x) => x.id), ['2', '1']);
+    expect(c.cerca('lunedì').map((x) => x.id), ['2']);
+    expect(c.cerca('PIZZA').map((x) => x.id), ['1']);
+    final x = c.leggi('1')!..archiviata = true;
+    await c.salva(x);
+    expect(c.elenco().map((x) => x.id), ['2']);
+    expect(c.elenco(archiviate: true).map((x) => x.id), ['1']);
+    expect(c.leggi('2')!.comeTesto(), contains('Aethra: Ecco i turni'));
+    await c.elimina('2');
+    expect(c.numero, 1);
+    await c.eliminaTutte();
+    expect(c.numero, 0);
+  });
+
+  test('riprendi una conversazione: torna nella cronologia', () async {
+    final s = ServerFinto();
+    final a = await nuova(s, url: '');
+    a.riprendi(Conversazione('9', 't', 0, 0, [const MessaggioSalvato(true, 'Ciao'), const MessaggioSalvato(false, 'Ciao a te')]));
+    await a.rispondi('Come stai?');
+    final msgs = s.ultima!['messages'] as List;
+    expect(msgs.where((m) => m['role'] != 'system').map((m) => m['content']), ['Ciao', 'Ciao a te', 'Come stai?']);
+  });
+
+  test('voti e segnalazioni vanno nella coda dei feedback; in prova no', () async {
+    final s = ServerFinto();
+    final a = await nuova(s, url: '');
+    await a.vota('d', 'r', false);
+    await a.segnala('d', 'r', 'sbagliata', nota: 'fa 1');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await a.feedback.invia();
+    expect(s.ricevuti.map((e) => e['tipo']), containsAll(['voto', 'segnalazione']));
+    final n = s.ricevuti.length;
+    a.prova = true;
+    await a.vota('d', 'r', true);
+    await a.rispondi('Ciao');
+    await a.feedback.invia();
+    expect(s.ricevuti.length, n);
+  });
 }

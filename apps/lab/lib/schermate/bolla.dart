@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../tema.dart';
 
 /// Un messaggio della chat.
@@ -13,70 +14,210 @@ class Msg {
   final String? domanda;
   /// Risposta che Aehtra sta ancora scrivendo (streaming).
   final bool inDiretta;
-  /// Foto mandata con il messaggio (solo per mostrarla nella bolla).
-  final Uint8List? foto;
-  Msg(this.io, this.testo, {this.nota, this.pensa = false, this.domanda, this.inDiretta = false, this.foto});
+  /// Foto mandate con il messaggio (al massimo 3, solo per mostrarle).
+  final List<Uint8List> foto;
+  /// Millisecondi impiegati a rispondere (si vedono solo da admin).
+  final int? ms;
+  /// La risposta è stata fermata a metà.
+  final bool fermata;
+  /// Risposta di riserva (senza modello): si può riprovare.
+  final bool riprova;
+  /// Voto dato con i pollici: true su, false giù, null nessuno.
+  bool? voto;
+  /// Foto che il messaggio aveva quando è stato salvato (ma non più in memoria).
+  final int fotoSalvate;
+  Msg(this.io, this.testo,
+      {this.nota,
+      this.pensa = false,
+      this.domanda,
+      this.inDiretta = false,
+      this.foto = const [],
+      this.ms,
+      this.fermata = false,
+      this.riprova = false,
+      this.voto,
+      this.fotoSalvate = 0});
 
   /// Messaggio di Aehtra con la nota giusta secondo da dove arriva la risposta.
-  factory Msg.daRisposta(Risposta r, String domanda) => Msg(false, r.testo, domanda: domanda, nota: switch (r.fonte) {
-        Fonte.memoria => '📴 senza collegamento: ti dico ciò che ricordo',
-        Fonte.rete => '📴 senza collegamento: frase della mia piccola rete',
-        Fonte.modello || Fonte.nessuna => null,
-      });
+  factory Msg.daRisposta(Risposta r, String domanda) {
+    final perche = r.motivo == null ? '' : '${r.motivo} ';
+    return Msg(false, r.testo,
+        domanda: domanda,
+        ms: r.ms,
+        fermata: r.fermata,
+        riprova: r.fonte != Fonte.modello,
+        nota: switch (r.fonte) {
+          Fonte.memoria => '📴 $perche\nIntanto ti dico ciò che ricordo:',
+          Fonte.rete => '📴 $perche\nIntanto una frase della mia piccola rete:',
+          Fonte.nessuna => null,
+          Fonte.modello => r.fermata ? '⏹ risposta fermata' : null,
+        });
+  }
+
+  MessaggioSalvato salvato() =>
+      MessaggioSalvato(io, testo, domanda: domanda, ms: ms, foto: foto.isNotEmpty ? foto.length : fotoSalvate);
+
+  static Msg daSalvato(MessaggioSalvato m) => Msg(m.io, m.testo, domanda: m.domanda, ms: m.ms, fotoSalvate: m.foto);
+}
+
+/// Pezzo di testo: normale o blocco di codice (tra ```), che ha il tasto copia.
+class _Pezzo {
+  final String testo;
+  final bool codice;
+  const _Pezzo(this.testo, this.codice);
+}
+
+List<_Pezzo> _pezzi(String t) {
+  final out = <_Pezzo>[];
+  final re = RegExp(r'```[a-zA-Z0-9_+-]*\n?([\s\S]*?)(```|$)');
+  var da = 0;
+  for (final m in re.allMatches(t)) {
+    if (m.start > da) out.add(_Pezzo(t.substring(da, m.start).trim(), false));
+    out.add(_Pezzo((m.group(1) ?? '').trimRight(), true));
+    da = m.end;
+  }
+  if (da < t.length) out.add(_Pezzo(t.substring(da).trim(), false));
+  return out.where((p) => p.testo.isNotEmpty).toList();
 }
 
 class Bolla extends StatelessWidget {
   final Msg msg;
   final VoidCallback? onTieniPremuto;
-  const Bolla(this.msg, {super.key, this.onTieniPremuto});
+  /// Riga di azioni sotto la risposta (pollici, copia…), costruita dalla chat.
+  final Widget? azioni;
+  /// Tocca una foto del messaggio (per ingrandirla).
+  final VoidCallback? onRipetiFoto;
+  /// Fattore della dimensione del testo.
+  final double scala;
+  /// Mostra il tempo di risposta (solo admin).
+  final bool mostraTempo;
+  const Bolla(this.msg,
+      {super.key, this.onTieniPremuto, this.azioni, this.onRipetiFoto, this.scala = 1.0, this.mostraTempo = false});
+
+  Widget _testo(BuildContext context, Tinte t) {
+    final x = msg;
+    final stile = TextStyle(
+        fontSize: 16 * scala,
+        height: 1.45,
+        fontStyle: x.pensa ? FontStyle.italic : FontStyle.normal,
+        color: x.pensa ? t.testo3 : t.testo);
+    if (x.pensa || x.io || !x.testo.contains('```')) return Text(x.testo, style: stile);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      for (final p in _pezzi(x.testo))
+        if (!p.codice)
+          Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Text(p.testo, style: stile))
+        else
+          _BloccoCodice(p.testo, scala: scala),
+    ]);
+  }
 
   @override
   Widget build(BuildContext context) {
     final x = msg;
     final t = Tinte.di(context);
     final contenuto = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (x.foto != null)
+      if (x.foto.isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(bottom: 6),
-          // Tocca la foto per vederla a tutto schermo e ingrandirla.
-          child: GestureDetector(
-            onTap: () => apriFoto(context, x.foto!),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: Image.memory(x.foto!, width: 200, fit: BoxFit.cover, cacheWidth: 400),
-            ),
-          ),
+          child: Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final f in x.foto)
+              // Tocca la foto per vederla a tutto schermo e ingrandirla.
+              GestureDetector(
+                onTap: () => apriFoto(context, f),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: Image.memory(f,
+                      width: x.foto.length == 1 ? 200 : 96,
+                      height: x.foto.length == 1 ? null : 96,
+                      fit: BoxFit.cover,
+                      cacheWidth: 400),
+                ),
+              ),
+          ]),
+        ),
+      if (x.foto.isEmpty && x.fotoSalvate > 0)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Text('🖼 ${x.fotoSalvate == 1 ? 'una foto' : '${x.fotoSalvate} foto'} (non salvata)',
+              style: TextStyle(fontSize: 12, color: t.testo3)),
         ),
       if (x.nota != null)
         Padding(
           padding: const EdgeInsets.only(bottom: 4),
-          child: Text(x.nota!, style: TextStyle(fontSize: 12, color: t.testo3)),
+          child: Text(x.nota!, style: TextStyle(fontSize: 12.5 * scala, color: t.testo3)),
         ),
-      Text(x.testo,
-          style: TextStyle(
-              fontSize: 16,
-              height: 1.45,
-              fontStyle: x.pensa ? FontStyle.italic : FontStyle.normal,
-              color: x.pensa ? t.testo3 : t.testo)),
+      _testo(context, t),
+      if (mostraTempo && x.ms != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Text('⏱ ${(x.ms! / 1000).toStringAsFixed(1)} s', style: TextStyle(fontSize: 11, color: t.testo3)),
+        ),
     ]);
     // Stile minimale: i tuoi messaggi in una bolla discreta a destra, le
     // risposte di Aethra come semplice testo a tutta larghezza.
     if (x.io) {
       return Align(
         alignment: Alignment.centerRight,
-        child: Container(
-          margin: const EdgeInsets.symmetric(vertical: 8),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * .8),
-          decoration: BoxDecoration(color: t.miaBolla, borderRadius: BorderRadius.circular(20)),
-          child: contenuto,
-        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Container(
+            margin: const EdgeInsets.only(top: 8, bottom: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * .8),
+            decoration: BoxDecoration(color: t.miaBolla, borderRadius: BorderRadius.circular(20)),
+            child: contenuto,
+          ),
+          // Foto: «ripeti con foto» rimette le stesse foto pronte da mandare.
+          if (x.foto.isNotEmpty && onRipetiFoto != null)
+            TextButton.icon(
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: t.testo3),
+              onPressed: onRipetiFoto,
+              icon: const Icon(Icons.replay, size: 15),
+              label: const Text('Ripeti con foto', style: TextStyle(fontSize: 12)),
+            ),
+        ]),
       );
     }
     return GestureDetector(
       onLongPress: onTieniPremuto,
       behavior: HitTestBehavior.opaque,
-      child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: contenuto),
+      child: Padding(
+        padding: const EdgeInsets.only(top: 8, bottom: 2),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [contenuto, if (azioni != null) azioni!]),
+      ),
+    );
+  }
+}
+
+class _BloccoCodice extends StatelessWidget {
+  final String codice;
+  final double scala;
+  const _BloccoCodice(this.codice, {this.scala = 1.0});
+  @override
+  Widget build(BuildContext context) {
+    final t = Tinte.di(context);
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      width: double.infinity,
+      decoration: BoxDecoration(color: t.barra, borderRadius: BorderRadius.circular(10), border: Border.all(color: t.bordo)),
+      child: Stack(children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(12, 12, 44, 12),
+          child: Text(codice, style: TextStyle(fontFamily: 'Menlo', fontFamilyFallback: const ['Courier', 'monospace'], fontSize: 13.5 * scala, color: t.testo)),
+        ),
+        Positioned(
+          right: 2,
+          top: 2,
+          child: IconButton(
+            icon: Icon(Icons.copy_rounded, size: 17, color: t.testo3),
+            tooltip: 'Copia',
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: codice));
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copiato'), duration: Duration(seconds: 1)));
+            },
+          ),
+        ),
+      ]),
     );
   }
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter_tts/flutter_tts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import '../main.dart' show aehtraGlobale;
 import '../servizi/avvio.dart';
+import '../servizi/impostazioni.dart';
 import '../servizi/lettore_file.dart';
 import '../servizi/voce.dart';
 import '../tema.dart';
@@ -16,6 +18,8 @@ import 'account.dart';
 import 'admin.dart';
 import 'bolla.dart';
 import 'collegamento.dart';
+import 'foto_ritaglio.dart';
+import 'menu_chat.dart';
 import 'piano.dart';
 import 'pod.dart';
 
@@ -29,15 +33,25 @@ class ChatPage extends StatefulWidget {
 class _ChatPageState extends State<ChatPage> {
   final _msgs = <Msg>[];
   final _ctl = TextEditingController();
+  final _didascalia = TextEditingController();
+  final _focus = FocusNode();
   final _scroll = ScrollController();
+  final _chiaveScaffold = GlobalKey<ScaffoldState>();
+  // Chiave fissa sulla barra di scrittura (2/12/2026): quando compariva o
+  // spariva l'anteprima della foto, la casella di testo veniva ricreata e la
+  // tastiera si chiudeva dopo ogni invio.
+  final _chiaveBarra = GlobalKey();
   Aehtra? _aehtra;
+  Impostazioni? _imp;
   bool _occupata = false;
-  bool _mostraSug = true;
   int _aggiornati = 0;
   String? _statoModello;
+  // Conversazione in corso, salvata sul telefono dopo ogni risposta.
+  Conversazione? _conv;
   // Voce (30/11/2026): Aehtra legge le risposte ad alta voce; col microfono
   // le si parla. L'interruttore resta salvato sul telefono.
   Lettore? _lettore;
+  FlutterTts? _tts;
   bool _voceAttiva = true;
   bool _ascolto = false;
   bool _conversazione = false; // conversazione a voce continua (microfono)
@@ -45,28 +59,45 @@ class _ChatPageState extends State<ChatPage> {
   // Admin solo se il server lo conferma (sessione Google sascau1607@gmail.com):
   // finché non risponde, pannello admin e tasto del pod restano nascosti.
   bool _adminVerificato = false;
-  // Tema: bianco di giorno, scuro la sera (si ricontrolla ogni minuto).
+  // Tema: automatico (bianco di giorno, scuro la sera), oppure fisso dal menu.
   bool _chiaro = diGiorno();
   Timer? _orologio;
   Tinte get _t => Tinte(_chiaro);
+  // Aethra si sta accendendo: si controlla ogni 10 secondi finché è pronta.
+  bool _risveglio = false;
+  DateTime? _risveglioDa;
+  Timer? _timerRisveglio;
+  String? _domandaInSospeso;
+  // Qualità del collegamento col server (ms dell'ultimo controllo), null = sconosciuta.
+  int? _ping;
+  bool _offline = false;
+  Timer? _timerPing;
+  // Limite di velocità: quando sono partiti gli ultimi messaggi.
+  final _invii = <DateTime>[];
+  Timer? _timerBozza;
 
   static const _sug = [
     'Cos\'è una variabile in programmazione?',
     'Come funziona internet?',
-    'Inventa un enigma su una parola a sorpresa',
+    'Aiutami a scrivere un messaggio gentile',
     'Che cos\'è una rete neurale?',
     'Chi sei?',
   ];
 
+  static const _etichetteSegnala = {
+    'sbagliata': 'Sbagliata',
+    'vaga': 'Vaga',
+    'foto': 'Non capisce la foto',
+    'inventata': 'Inventata',
+    'lunga': 'Troppo lunga',
+    'altro': 'Altro',
+  };
+
   @override
   void initState() {
     super.initState();
-    _msgs.add(Msg(false,
-        'Sono Aethra. Scrivimi qui sotto.'));
-    _orologio = Timer.periodic(const Duration(minutes: 1), (_) {
-      final c = diGiorno();
-      if (c != _chiaro && mounted) setState(() => _chiaro = c);
-    });
+    _orologio = Timer.periodic(const Duration(minutes: 1), (_) => _aggiornaTema());
+    _ctl.addListener(_cambioTesto);
     _avvia();
   }
 
@@ -74,28 +105,71 @@ class _ChatPageState extends State<ChatPage> {
   void dispose() {
     _timerPezzo?.cancel();
     _orologio?.cancel();
+    _timerRisveglio?.cancel();
+    _timerPing?.cancel();
+    _timerBozza?.cancel();
     Dettatura.ferma();
     _lettore?.chiudi();
+    _tts?.stop();
     _ctl.dispose();
+    _didascalia.dispose();
+    _focus.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  void _aggiornaTema() {
+    final tema = _imp?.tema ?? 'auto';
+    final c = tema == 'chiaro' ? true : (tema == 'scuro' ? false : diGiorno());
+    if (c != _chiaro && mounted) setState(() => _chiaro = c);
+  }
+
+  // Bozza: il testo non ancora inviato resta salvato (si scrive al massimo
+  // ogni mezzo secondo) e torna nella casella alla prossima apertura.
+  void _cambioTesto() {
+    _timerBozza?.cancel();
+    _timerBozza = Timer(const Duration(milliseconds: 500), () => _imp?.salvaBozza(_ctl.text));
+    if (mounted) setState(() {}); // contatore dei caratteri
   }
 
   Future<void> _avvia() async {
     final a = await avviaAehtra();
     aehtraGlobale = a;
     if (!mounted) return;
+    final imp = Impostazioni(a.archivio);
     setState(() {
       _aehtra = a;
+      _imp = imp;
       // La voce parte spenta: parla solo se chi usa l'app la accende.
       _voceAttiva = a.archivio.leggi('voce-attiva') == '1';
       _lettore = Lettore(a.modello)..onCambio = () { if (mounted) setState(() {}); };
+      if (imp.bozza.isNotEmpty) _ctl.text = imp.bozza;
+      // La conversazione lasciata aperta torna com'era.
+      final id = imp.conversazioneAperta;
+      final c = id.isEmpty ? null : a.conversazioni.leggi(id);
+      if (c != null) {
+        _conv = c;
+        _msgs.addAll(c.messaggi.map(Msg.daSalvato));
+        a.riprendi(c);
+      }
     });
+    _aggiornaTema();
+    _giu(anima: false);
     _controllaModello();
+    _timerPing = Timer.periodic(const Duration(minutes: 2), (_) => _controllaModello(silenzioso: true));
     _verificaAdmin();
     a.feedback.invia();
     a.aggiornaFile().then((n) {
       if (n > 0 && mounted) setState(() => _aggiornati += n);
+    });
+    // Prima apertura: tutorial. Nuova versione: le novità.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      if (!imp.tutorialVisto) {
+        await mostraTutorial(context, imp);
+      } else if (!imp.novitaViste) {
+        await mostraNovita(context, imp);
+      }
     });
   }
 
@@ -110,6 +184,7 @@ class _ChatPageState extends State<ChatPage> {
     if (p['admin'] != true && (a.archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty) {
       await a.archivio.scrivi('pod-chiave-admin', '');
     }
+    if (!admin) a.prova = false;
     if (mounted) setState(() => _adminVerificato = admin);
   }
 
@@ -119,16 +194,33 @@ class _ChatPageState extends State<ChatPage> {
     await apriPiano(context, a);
   }
 
-  Future<void> _controllaModello() async {
+  Future<bool> _controllaModello({bool silenzioso = false}) async {
     final a = _aehtra;
-    if (a == null) return;
-    setState(() => _statoModello = 'Mi collego…');
+    if (a == null) return false;
+    if (!silenzioso) setState(() => _statoModello = 'Mi collego…');
+    final cronometro = Stopwatch()..start();
     try {
       await a.modello.prova();
-      if (mounted) setState(() => _statoModello = 'Accesa');
+      if (mounted) {
+        setState(() {
+          _statoModello = 'Accesa';
+          _ping = cronometro.elapsedMilliseconds;
+          _offline = false;
+        });
+      }
+      return true;
     } catch (e) {
+      final testo = e.toString();
       final spenta = e is String && e.contains('spenta');
-      if (mounted) setState(() => _statoModello = spenta ? 'Spenta · rispondo da sola' : 'Non raggiungibile · tocca qui');
+      final senzaRete = !(e is String) && (testo.contains('SocketException') || testo.contains('Failed host lookup'));
+      if (mounted) {
+        setState(() {
+          _offline = senzaRete;
+          _ping = senzaRete ? null : cronometro.elapsedMilliseconds;
+          _statoModello = senzaRete ? 'Offline' : (spenta ? 'Spenta · rispondo da sola' : 'Non raggiungibile · tocca qui');
+        });
+      }
+      return false;
     }
   }
 
@@ -161,14 +253,16 @@ class _ChatPageState extends State<ChatPage> {
     await apriAdmin(context, a);
   }
 
+  void _vibra([String tipo = 'leggera']) => _imp?.vibra(tipo);
+
   /// Tieni premuta una risposta: dici ad Aehtra se era giusta o la correggi.
   Future<void> _valuta(Msg x) async {
     final a = _aehtra;
     if (a == null || x.domanda == null) return;
-    HapticFeedback.mediumImpact();
+    _vibra('media');
     final scelta = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: kCarta,
+      backgroundColor: _t.barra,
       builder: (c) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
@@ -196,10 +290,9 @@ class _ChatPageState extends State<ChatPage> {
     final giusta = await showDialog<String>(
       context: context,
       builder: (c) => AlertDialog(
-        backgroundColor: kCarta,
         title: const Text('Risposta giusta'),
         content: TextField(controller: ctl, autofocus: true, maxLines: 5, minLines: 2,
-            decoration: InputDecoration(hintText: 'Come avrebbe dovuto rispondere?', filled: true, fillColor: kBarra,
+            decoration: InputDecoration(hintText: 'Come avrebbe dovuto rispondere?', filled: true,
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none))),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c), child: const Text('Annulla')),
@@ -213,9 +306,9 @@ class _ChatPageState extends State<ChatPage> {
     _avviso('Imparato: la prossima volta risponde così');
   }
 
-  void _avviso(String t) {
+  void _avviso(String t, {SnackBarAction? azione}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t), backgroundColor: kBarra));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t), action: azione));
   }
 
   int _silenzi = 0;
@@ -257,26 +350,58 @@ class _ChatPageState extends State<ChatPage> {
     _giu(anima: false);
   }
 
-  // Foto scelta col tasto 📎, in attesa di partire con il prossimo messaggio.
-  Uint8List? _fotoInAttesa;
+  void _onPezzo(String finora, bool parla) {
+    if (!mounted) return;
+    _pezzoInAttesa = finora;
+    _timerPezzo ??= Timer(const Duration(milliseconds: 100), _mostraPezzo);
+    if (parla) _lettore?.aggiungi(finora);
+  }
 
-  Future<void> _invia([String? testo]) async {
-    final foto = _fotoInAttesa;
-    var q = (testo ?? _ctl.text).trim();
-    if (q.isEmpty && foto != null) q = 'Cosa vedi in questa foto?';
+  // Foto scelte col tasto +, in attesa di partire con il prossimo messaggio (al massimo 3).
+  final _fotoInAttesa = <Uint8List>[];
+
+  /// Troppi messaggi in pochi secondi: un messaggio gentile e si aspetta un attimo.
+  bool _troppoVeloce() {
+    final ora = DateTime.now();
+    _invii.removeWhere((t) => ora.difference(t) > const Duration(seconds: 20));
+    if (_invii.length >= 5) {
+      _avviso('Piano piano 🙂 Aspetta qualche secondo prima del prossimo messaggio.');
+      return true;
+    }
+    _invii.add(ora);
+    return false;
+  }
+
+  /// Manda un messaggio. [lunghezza] forza la lunghezza solo per questa domanda.
+  Future<void> _invia([String? testo, String? lunghezza]) async {
     final a = _aehtra;
-    if (q.isEmpty || a == null || _occupata) return;
-    _fotoInAttesa = null;
+    if (a == null || _occupata) return;
+    final foto = List<Uint8List>.from(_fotoInAttesa);
+    var q = (testo ?? _ctl.text).trim();
+    if (q.isEmpty && foto.isNotEmpty) q = foto.length == 1 ? 'Cosa vedi in questa foto?' : 'Cosa vedi in queste foto?';
+    if (q.isEmpty) return;
+    if (_troppoVeloce()) return;
+    final didascalia = foto.isNotEmpty ? _didascalia.text.trim() : '';
+    final domanda = didascalia.isEmpty ? q : 'Didascalia della foto: «$didascalia».\n$q';
+    final tastiera = _focus.hasFocus;
     await _lettore?.ferma();
+    await _tts?.stop();
     if (_ascolto) await _fermaAscolto(invia: false);
-    HapticFeedback.lightImpact();
-    _ctl.clear();
+    _vibra();
+    if (testo == null) _ctl.clear();
+    _imp?.salvaBozza('');
+    final riguarda = foto.isEmpty && a.haFotoRecenti;
     setState(() {
-      _mostraSug = false;
+      _fotoInAttesa.clear();
+      _didascalia.clear();
       _occupata = true;
-      _msgs.add(Msg(true, q, foto: foto));
-      _msgs.add(Msg(false, foto != null ? 'Aethra sta guardando la foto…' : 'Aethra sta pensando…', pensa: true));
+      _msgs.add(Msg(true, domanda, foto: foto));
+      _msgs.add(Msg(false,
+          foto.isNotEmpty ? 'Aethra sta guardando la foto…' : (riguarda ? 'Aethra riguarda la foto…' : 'Aethra sta pensando…'),
+          pensa: true));
     });
+    // La tastiera resta aperta se lo era: si può scrivere subito il messaggio dopo.
+    if (tastiera) _focus.requestFocus();
     _giu();
     // Parla solo se chi usa l'app l'ha chiesto: altoparlante acceso o
     // conversazione a voce in corso.
@@ -284,26 +409,38 @@ class _ChatPageState extends State<ChatPage> {
     if (parla) await _lettore?.inizia();
     // Streaming: la bolla si riempie mentre Aehtra scrive, e la voce legge
     // ogni frase appena è conclusa.
-    final r = await a.rispondi(q, foto: foto != null ? 'data:image/jpeg;base64,${base64Encode(foto)}' : null, onPezzo: (finora) {
-      if (!mounted) return;
-      _pezzoInAttesa = finora;
-      _timerPezzo ??= Timer(const Duration(milliseconds: 100), _mostraPezzo);
-      if (parla) _lettore?.aggiungi(finora);
-    });
+    final r = await a.rispondi(domanda,
+        foto: [for (final f in foto) 'data:image/jpeg;base64,${base64Encode(f)}'],
+        lunghezza: lunghezza,
+        onPezzo: (finora) => _onPezzo(finora, parla));
+    await _dopoRisposta(r, domanda, parla);
+  }
+
+  Future<void> _dopoRisposta(Risposta r, String domanda, bool parla) async {
+    final a = _aehtra;
+    if (a == null) return;
     _timerPezzo?.cancel();
     _timerPezzo = null;
     _pezzoInAttesa = null;
     if (r.fonte == Fonte.modello) {
-      HapticFeedback.selectionClick();
+      _vibra('click');
       _statoModello = 'Accesa';
+      _offline = false;
     }
     if (!mounted) return;
     setState(() {
       _msgs.removeWhere((x) => x.pensa || x.inDiretta);
-      _msgs.add(Msg.daRisposta(r, q));
+      _msgs.add(Msg.daRisposta(r, domanda));
       _occupata = false;
+      if (r.motivo != null && r.motivo!.contains('internet')) _offline = true;
     });
     _giu();
+    _salvaConversazione();
+    // Aethra si sta accendendo: si aspetta e si avvisa quando è pronta.
+    final m = (r.motivo ?? '').toLowerCase();
+    if (r.fonte != Fonte.modello && (m.contains('accendendo') || m.contains('caricando'))) {
+      _avviaRisveglio(domanda);
+    }
     String? errore;
     if (parla && r.fonte == Fonte.modello) {
       errore = await _lettore?.concludi(r.testo);
@@ -320,12 +457,273 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  void _avviaRisveglio(String domanda) {
+    _domandaInSospeso = domanda;
+    if (_risveglio) return;
+    setState(() {
+      _risveglio = true;
+      _risveglioDa = DateTime.now();
+    });
+    _timerRisveglio?.cancel();
+    _timerRisveglio = Timer.periodic(const Duration(seconds: 10), (t) async {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      final pronta = await _controllaModello(silenzioso: true);
+      if (!pronta) {
+        // dopo 15 minuti si smette di controllare: qualcosa non va
+        if (DateTime.now().difference(_risveglioDa!) > const Duration(minutes: 15)) {
+          t.cancel();
+          if (mounted) setState(() => _risveglio = false);
+        }
+        return;
+      }
+      t.cancel();
+      if (!mounted) return;
+      setState(() => _risveglio = false);
+      _vibra('media');
+      final q = _domandaInSospeso;
+      _avviso('Aethra è sveglia e pronta.',
+          azione: q == null ? null : SnackBarAction(label: 'Rifai la domanda', onPressed: () => _invia(q)));
+    });
+  }
+
+  /// Ferma la risposta che sta arrivando.
+  void _ferma() {
+    _aehtra?.interrompi();
+    _lettore?.ferma();
+    _vibra();
+  }
+
+  /// «Chiedi di nuovo»: rifà l'ultima domanda per un'altra risposta.
+  Future<void> _rigenera(Msg x) async {
+    final a = _aehtra;
+    if (a == null || _occupata || x.domanda == null) return;
+    _vibra();
+    setState(() {
+      _msgs.remove(x);
+      _occupata = true;
+      _msgs.add(Msg(false, 'Aethra ci riprova…', pensa: true));
+    });
+    _giu();
+    final r = await a.rigenera(x.domanda!, onPezzo: (f) => _onPezzo(f, false));
+    await _dopoRisposta(r, x.domanda!, false);
+  }
+
+  /// «Riprova» su una risposta di riserva (senza collegamento): rimanda la domanda.
+  Future<void> _riprova(Msg x) async {
+    final q = x.domanda;
+    if (q == null || _occupata) return;
+    setState(() {
+      final i = _msgs.indexOf(x);
+      if (i > 0 && _msgs[i - 1].io && _msgs[i - 1].testo == q) _msgs.removeAt(i - 1);
+      _msgs.remove(x);
+    });
+    await _invia(q);
+  }
+
+  Future<void> _vota(Msg x, bool su) async {
+    final a = _aehtra;
+    if (a == null || x.domanda == null) return;
+    _vibra('click');
+    if (x.voto == su) return;
+    setState(() => x.voto = su);
+    await a.vota(x.domanda!, x.testo, su);
+    if (!su && mounted) {
+      _avviso('Grazie: vuoi dirmi cosa non andava?',
+          azione: SnackBarAction(label: 'Segnala', onPressed: () => _segnala(x)));
+    }
+  }
+
+  Future<void> _segnala(Msg x) async {
+    final a = _aehtra;
+    if (a == null || x.domanda == null) return;
+    final nota = TextEditingController();
+    String? scelta;
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: _t.barra,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (c) => StatefulBuilder(
+        builder: (c, aggiorna) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(c).viewInsets.bottom + 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Cosa non va in questa risposta?', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final e in _etichetteSegnala.entries)
+                ChoiceChip(label: Text(e.value), selected: scelta == e.key, onSelected: (_) => aggiorna(() => scelta = e.key)),
+            ]),
+            const SizedBox(height: 12),
+            TextField(
+              controller: nota,
+              minLines: 1,
+              maxLines: 4,
+              decoration: InputDecoration(
+                hintText: 'Se vuoi, scrivi qual era la risposta giusta',
+                filled: true,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton(onPressed: scelta == null ? null : () => Navigator.pop(c, true), child: const Text('Segnala')),
+            ),
+          ]),
+        ),
+      ),
+    );
+    final testoNota = nota.text;
+    nota.dispose();
+    if (ok != true || scelta == null) return;
+    await a.segnala(x.domanda!, x.testo, scelta!, nota: testoNota);
+    _avviso('Segnalata: servirà per il prossimo addestramento.');
+  }
+
+  Future<void> _ascoltaRisposta(Msg x) async {
+    final a = _aehtra;
+    if (a == null) return;
+    if (a.modello.voceDisponibile && _lettore != null) {
+      final errore = await _lettore!.leggi(x.testo);
+      if (errore == null) return;
+      a.modello.voceDisponibile = false;
+    }
+    // Senza la voce di Aethra (pod spento): la voce del telefono.
+    final tts = _tts ??= FlutterTts();
+    await tts.setLanguage('it-IT');
+    await tts.stop();
+    await tts.speak(x.testo.replaceAll('```', ''));
+  }
+
+  void _copia(String t) {
+    Clipboard.setData(ClipboardData(text: t));
+    _vibra('click');
+    _avviso('Copiato');
+  }
+
+  Future<void> _condividi(String t) => condividiTesto(context, t);
+
+  /// Ripeti con foto: le stesse foto tornano pronte da mandare con una nuova domanda.
+  void _ripetiFoto(Msg x) {
+    setState(() {
+      _fotoInAttesa
+        ..clear()
+        ..addAll(x.foto.take(3));
+    });
+    _focus.requestFocus();
+    _avviso('Foto pronte: scrivi una domanda più precisa.');
+  }
+
+  // ── Conversazioni ──
+
+  Future<void> _salvaConversazione() async {
+    final a = _aehtra;
+    final imp = _imp;
+    if (a == null || imp == null || a.prova) return;
+    final salvabili = _msgs.where((m) => !m.pensa && !m.inDiretta).toList();
+    if (salvabili.isEmpty) return;
+    final primo = salvabili.firstWhere((m) => m.io, orElse: () => salvabili.first).testo.replaceAll('\n', ' ');
+    final ora = DateTime.now().millisecondsSinceEpoch;
+    final c = _conv ??= Conversazione(Conversazioni.nuovoId(), '', ora, ora, []);
+    if (c.titolo.isEmpty) c.titolo = primo.length > 60 ? '${primo.substring(0, 60)}…' : primo;
+    c.aggiornata = ora;
+    c.messaggi
+      ..clear()
+      ..addAll(salvabili.map((m) => m.salvato()));
+    await a.conversazioni.salva(c);
+    await imp.impostaConversazioneAperta(c.id);
+  }
+
+  void _nuovaChat() {
+    final a = _aehtra;
+    if (a == null) return;
+    a.interrompi();
+    a.nuovaChat();
+    _lettore?.ferma();
+    _tts?.stop();
+    setState(() {
+      _msgs.clear();
+      _conv = null;
+      _occupata = false;
+      _fotoInAttesa.clear();
+    });
+    _imp?.impostaConversazioneAperta('');
+    _vibra();
+  }
+
+  void _apriConversazione(Conversazione c) {
+    final a = _aehtra;
+    if (a == null) return;
+    a.interrompi();
+    a.riprendi(c);
+    setState(() {
+      _conv = c;
+      _occupata = false;
+      _msgs
+        ..clear()
+        ..addAll(c.messaggi.map(Msg.daSalvato));
+    });
+    _imp?.impostaConversazioneAperta(c.id);
+    _giu(anima: false);
+  }
+
+  String _testoChat() {
+    final b = StringBuffer();
+    for (final m in _msgs.where((m) => !m.pensa)) {
+      b.writeln(m.io ? 'Tu: ${m.testo}' : 'Aethra: ${m.testo}');
+      b.writeln();
+    }
+    return b.toString().trim();
+  }
+
   Future<void> _cambiaVoce() async {
     final a = _aehtra;
     if (a == null) return;
     setState(() => _voceAttiva = !_voceAttiva);
     if (!_voceAttiva) _lettore?.ferma();
     await a.archivio.scrivi('voce-attiva', _voceAttiva ? '1' : '0');
+  }
+
+  Future<void> _apriMenu() async {
+    final a = _aehtra;
+    final imp = _imp;
+    if (a == null || imp == null) return;
+    await apriMenuChat(
+      context,
+      aehtra: a,
+      imp: imp,
+      admin: _admin,
+      voceDisponibile: a.modello.voceDisponibile,
+      voceAttiva: _voceAttiva,
+      nuovaChat: _nuovaChat,
+      storico: () => _chiaveScaffold.currentState?.openDrawer(),
+      riepilogo: () {
+        if (_msgs.isEmpty) {
+          _avviso('La chat è ancora vuota.');
+        } else {
+          _invia('Fammi un riepilogo di questa conversazione in pochi punti.');
+        }
+      },
+      esporta: () {
+        if (_msgs.isEmpty) {
+          _avviso('La chat è ancora vuota.');
+        } else {
+          _condividi(_testoChat());
+        }
+      },
+      cambiaVoce: _cambiaVoce,
+      account: _apriAccount,
+      piano: _apriPiano,
+      pannelloAdmin: _apriAdmin,
+      cambiato: () {
+        if (!mounted) return;
+        _aggiornaTema();
+        setState(() {});
+      },
+    );
   }
 
   /// Il microfono accende e spegne la conversazione a voce: finché è attiva,
@@ -343,7 +741,7 @@ class _ChatPageState extends State<ChatPage> {
           content: Text('Per parlare con Aethra consenti microfono e riconoscimento vocale in Impostazioni › Aethra.')));
       return;
     }
-    HapticFeedback.mediumImpact();
+    _vibra('media');
     await _lettore?.ferma();
     setState(() => _conversazione = true);
     if (!_occupata) _ascolta();
@@ -373,6 +771,7 @@ class _ChatPageState extends State<ChatPage> {
     setState(() => _ascolto = false);
     if (invia && testo.isNotEmpty) {
       _silenzi = 0;
+      _ctl.clear();
       await _invia(testo);
     } else if (invia && _conversazione) {
       // silenzio: si riascolta, ma dopo 3 silenzi di fila la conversazione
@@ -405,20 +804,59 @@ class _ChatPageState extends State<ChatPage> {
     return Colors.orangeAccent;
   }
 
+  /// Icona della qualità del collegamento: piena se il server risponde
+  /// subito, a metà se è lento, barrata se il telefono è offline.
+  Widget _iconaConnessione() {
+    final t = _t;
+    if (_offline) {
+      return Tooltip(message: 'Sei offline', child: Icon(Icons.signal_cellular_connected_no_internet_0_bar, size: 16, color: Colors.orangeAccent));
+    }
+    final p = _ping;
+    if (p == null) return const SizedBox.shrink();
+    final (icona, colore, testo) = p < 900
+        ? (Icons.signal_cellular_alt, t.testo3, 'Connessione buona')
+        : (p < 3000
+            ? (Icons.signal_cellular_alt_2_bar, kOro, 'Connessione lenta (${(p / 1000).toStringAsFixed(1)} s)')
+            : (Icons.signal_cellular_alt_1_bar, Colors.orangeAccent, 'Connessione molto lenta (${(p / 1000).toStringAsFixed(1)} s)'));
+    return Tooltip(message: testo, child: Icon(icona, size: 15, color: colore));
+  }
+
   @override
   Widget build(BuildContext context) {
     final m = _aehtra?.memoria;
     final t = _t;
+    final scala = _imp?.testo ?? 1.0;
+    final ultimaRisposta = _msgs.lastIndexWhere((x) => !x.io && !x.pensa && !x.inDiretta);
+    final vuota = _msgs.isEmpty;
     return Theme(
       data: _chiaro ? temaChiaro : temaAehtra,
       child: Scaffold(
+      key: _chiaveScaffold,
       backgroundColor: t.sfondo,
+      // Storico: si apre scorrendo dal bordo sinistro (anche a metà schermo).
+      drawerEdgeDragWidth: 36,
+      drawer: _aehtra == null
+          ? null
+          : StoricoChat(
+              aehtra: _aehtra!,
+              apertaId: _conv?.id ?? '',
+              onApri: _apriConversazione,
+              onNuova: _nuovaChat,
+              onEliminata: (id) {
+                if (_conv?.id == id) _nuovaChat();
+              },
+            ),
       appBar: AppBar(
         backgroundColor: t.sfondo,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
-        titleSpacing: 18,
+        leading: IconButton(
+          icon: Icon(Icons.menu_rounded, color: t.testo2),
+          tooltip: 'Conversazioni',
+          onPressed: () => _chiaveScaffold.currentState?.openDrawer(),
+        ),
+        titleSpacing: 4,
         title: GestureDetector(
           // Il collegamento manuale al modello è roba da admin.
           onTap: _admin ? _apriCollegamento : null,
@@ -427,10 +865,22 @@ class _ChatPageState extends State<ChatPage> {
             Text('Aethra', style: TextStyle(color: t.testo, fontSize: 19, fontWeight: FontWeight.w600)),
             const SizedBox(width: 8),
             Container(width: 7, height: 7, decoration: BoxDecoration(color: _coloreStato, shape: BoxShape.circle)),
+            const SizedBox(width: 6),
+            _iconaConnessione(),
+            if (_aehtra?.prova ?? false) ...[
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(color: kOro.withValues(alpha: .25), borderRadius: BorderRadius.circular(6)),
+                child: const Text('PROVA', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: kOro)),
+              ),
+            ],
             if (_admin && m != null) ...[
               const SizedBox(width: 8),
-              Text('${_statoModello ?? ''}${_aggiornati > 0 ? ' · $_aggiornati file aggiornati' : ''}',
-                  style: TextStyle(fontSize: 12, color: t.testo3)),
+              Flexible(
+                child: Text('${_statoModello ?? ''}${_aggiornati > 0 ? ' · $_aggiornati file aggiornati' : ''}',
+                    overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: t.testo3)),
+              ),
             ],
           ]),
         ),
@@ -447,25 +897,11 @@ class _ChatPageState extends State<ChatPage> {
               tooltip: 'Pod',
               onPressed: _apriPod,
             ),
-          PopupMenuButton<String>(
+          // Menu a pannello (2/12/2026): tutte le impostazioni in un solo posto.
+          IconButton(
             icon: Icon(Icons.more_horiz, color: t.testo2),
-            color: t.barra,
-            onSelected: (v) {
-              if (v == 'account') _apriAccount();
-              if (v == 'piano') _apriPiano();
-              if (v == 'voce') _cambiaVoce();
-              if (v == 'admin') _apriAdmin();
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: 'account',
-                child: Text((_aehtra?.modello.nomeUtente.isNotEmpty ?? false) ? 'Account · ${_aehtra!.modello.nomeUtente}' : 'Accedi'),
-              ),
-              const PopupMenuItem(value: 'piano', child: Text('Il tuo piano')),
-              if (_aehtra?.modello.voceDisponibile ?? false)
-                PopupMenuItem(value: 'voce', child: Text(_voceAttiva ? 'Disattiva la voce' : 'Attiva la voce')),
-              if (_admin) const PopupMenuItem(value: 'admin', child: Text('Pannello admin')),
-            ],
+            tooltip: 'Menu',
+            onPressed: _apriMenu,
           ),
         ],
       ),
@@ -479,36 +915,138 @@ class _ChatPageState extends State<ChatPage> {
             child: RepaintBoundary(
               child: ListView.builder(
                 controller: _scroll,
+                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: const EdgeInsets.fromLTRB(18, 8, 18, 8),
-                itemCount: _msgs.length + (_mostraSug ? 1 : 0),
+                itemCount: vuota ? 1 : _msgs.length,
                 itemBuilder: (context, i) {
-                  if (i < _msgs.length) {
-                    final x = _msgs[i];
-                    return Bolla(x, onTieniPremuto: x.domanda == null ? null : () => _valuta(x));
-                  }
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Wrap(spacing: 8, runSpacing: 8, children: [
-                      for (final s in _sug)
-                        ActionChip(
-                          label: Text(s, style: TextStyle(fontSize: 13.5, color: t.testo2)),
-                          backgroundColor: Colors.transparent,
-                          side: BorderSide(color: t.bordo),
-                          shape: const StadiumBorder(),
-                          onPressed: () => _invia(s),
-                        ),
-                    ]),
+                  if (vuota) return _inizio(scala);
+                  final x = _msgs[i];
+                  return Bolla(
+                    x,
+                    scala: scala,
+                    mostraTempo: _admin,
+                    onTieniPremuto: x.domanda == null ? null : () => _valuta(x),
+                    onRipetiFoto: x.io && x.foto.isNotEmpty ? () => _ripetiFoto(x) : null,
+                    azioni: (!x.io && !x.pensa && !x.inDiretta && x.domanda != null) ? _azioni(x, i == ultimaRisposta) : null,
                   );
                 },
               ),
             ),
           ),
+          if (_risveglio) _bannerRisveglio(),
+          if (_offline && !_risveglio) _bannerOffline(),
           if (_admin) _pulsantiAdmin(),
-          if (_fotoInAttesa != null) _anteprimaFoto(),
-          _barraScrittura(),
+          KeyedSubtree(
+            key: _chiaveBarra,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (_fotoInAttesa.isNotEmpty) _anteprimaFoto(),
+              _barraScrittura(),
+            ]),
+          ),
         ]),
       ),
       ),
+    );
+  }
+
+  /// Chat vuota: saluto e domande di partenza da toccare.
+  Widget _inizio(double scala) {
+    final t = _t;
+    return Padding(
+      padding: const EdgeInsets.only(top: 24),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Sono Aethra.', style: TextStyle(fontSize: 22 * scala, fontWeight: FontWeight.w600, color: t.testo)),
+        const SizedBox(height: 4),
+        Text('Scrivimi qui sotto, mandami una foto o scegli da dove partire.',
+            style: TextStyle(fontSize: 15 * scala, color: t.testo3)),
+        const SizedBox(height: 16),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final s in _sug)
+            ActionChip(
+              label: Text(s, style: TextStyle(fontSize: 13.5, color: t.testo2)),
+              backgroundColor: Colors.transparent,
+              side: BorderSide(color: t.bordo),
+              shape: const StadiumBorder(),
+              onPressed: () => _invia(s),
+            ),
+        ]),
+      ]),
+    );
+  }
+
+  /// Le azioni sotto ogni risposta di Aethra.
+  Widget _azioni(Msg x, bool ultima) {
+    final t = _t;
+    Widget tasto(IconData i, String aiuto, VoidCallback? f, {Color? colore}) => IconButton(
+          icon: Icon(i, size: 18, color: colore ?? t.testo3),
+          tooltip: aiuto,
+          visualDensity: VisualDensity.compact,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+          onPressed: f,
+        );
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+        if (x.riprova)
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+              onPressed: _occupata ? null : () => _riprova(x),
+              icon: const Icon(Icons.refresh, size: 16),
+              label: const Text('Riprova'),
+            ),
+          ),
+        tasto(x.voto == true ? Icons.thumb_up_alt : Icons.thumb_up_alt_outlined, 'Buona risposta', () => _vota(x, true),
+            colore: x.voto == true ? kViola : null),
+        tasto(x.voto == false ? Icons.thumb_down_alt : Icons.thumb_down_alt_outlined, 'Risposta da migliorare', () => _vota(x, false),
+            colore: x.voto == false ? Colors.orangeAccent : null),
+        tasto(Icons.copy_rounded, 'Copia', () => _copia(x.testo)),
+        tasto(Icons.ios_share, 'Condividi', () => _condividi(x.testo)),
+        tasto(Icons.volume_up_outlined, 'Ascolta', () => _ascoltaRisposta(x)),
+        if (ultima && !x.riprova) tasto(Icons.refresh_rounded, 'Chiedi di nuovo', _occupata ? null : () => _rigenera(x)),
+        tasto(Icons.flag_outlined, 'Segnala', () => _segnala(x)),
+        if (_admin && ultima)
+          tasto(Icons.help_outline, 'Perché? (admin)',
+              _occupata ? null : () => _invia('Perché hai risposto così? Da dove prendi queste informazioni?')),
+      ]),
+    );
+  }
+
+  Widget _bannerRisveglio() {
+    final t = _t;
+    final da = _risveglioDa == null ? 0 : DateTime.now().difference(_risveglioDa!).inMinutes;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 4, 14, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(color: t.barra, borderRadius: BorderRadius.circular(14), border: Border.all(color: kOro.withValues(alpha: .5))),
+      child: Row(children: [
+        const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: kOro)),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            'Aethra si sta svegliando${da > 0 ? ' (da $da min)' : ''}: di solito ci vogliono alcuni minuti. '
+            'Ti avviso io quando è pronta.',
+            style: TextStyle(fontSize: 13, color: t.testo2),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _bannerOffline() {
+    final t = _t;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 4, 14, 0),
+      padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+      decoration: BoxDecoration(color: t.barra, borderRadius: BorderRadius.circular(14)),
+      child: Row(children: [
+        const Icon(Icons.wifi_off_rounded, size: 18, color: Colors.orangeAccent),
+        const SizedBox(width: 10),
+        Expanded(child: Text('Sei offline: controlla Wi-Fi o dati mobili.', style: TextStyle(fontSize: 13, color: t.testo2))),
+        TextButton(onPressed: () => _controllaModello(), child: const Text('Riprova')),
+      ]),
     );
   }
 
@@ -545,10 +1083,10 @@ class _ChatPageState extends State<ChatPage> {
         ),
       );
 
-  // Tasto 📎 (1/12/2026): foto (fotocamera o galleria) o file da far leggere ad Aehtra.
+  // Tasto + (1/12/2026): foto (fotocamera o galleria) o file da far leggere ad Aehtra.
   Widget _menuAllega() => PopupMenuButton<String>(
         tooltip: 'Allega',
-        icon: Icon(Icons.add, color: _fotoInAttesa != null ? kOro : _t.testo2),
+        icon: Icon(Icons.add, color: _fotoInAttesa.isNotEmpty ? kOro : _t.testo2),
         color: _t.barra,
         enabled: !_occupata,
         onSelected: (v) async {
@@ -563,7 +1101,7 @@ class _ChatPageState extends State<ChatPage> {
         },
         itemBuilder: (_) => [
           const PopupMenuItem(value: 'fotocamera', child: Text('Scatta una foto')),
-          const PopupMenuItem(value: 'galleria', child: Text('Foto dalla galleria')),
+          const PopupMenuItem(value: 'galleria', child: Text('Foto dalla galleria (fino a 3)')),
           const PopupMenuItem(value: 'file', child: Text('File (PDF, Word, Excel, CSV, testo)')),
           const PopupMenuDivider(),
           CheckedPopupMenuItem(value: 'web', checked: _ricercaWeb, child: const Text('Ricerca web')),
@@ -571,15 +1109,33 @@ class _ChatPageState extends State<ChatPage> {
       );
 
   Future<void> _scegliFoto(ImageSource origine) async {
+    final posto = 3 - _fotoInAttesa.length;
+    if (posto <= 0) {
+      _avviso('Al massimo 3 foto per messaggio.');
+      return;
+    }
     try {
-      final x = await ImagePicker().pickImage(source: origine, maxWidth: 1280, maxHeight: 1280, imageQuality: 75);
-      if (x == null) return;
-      final dati = await x.readAsBytes();
+      final picker = ImagePicker();
+      final scelte = <XFile>[];
+      if (origine == ImageSource.gallery && posto > 1) {
+        scelte.addAll(await picker.pickMultiImage(maxWidth: 1280, maxHeight: 1280, imageQuality: 75));
+      } else {
+        final x = await picker.pickImage(source: origine, maxWidth: 1280, maxHeight: 1280, imageQuality: 75);
+        if (x != null) scelte.add(x);
+      }
+      if (scelte.isEmpty) return;
+      if (scelte.length > posto) _avviso('Ne ho prese $posto: al massimo 3 foto per messaggio.');
+      final dati = <Uint8List>[for (final x in scelte.take(posto)) await x.readAsBytes()];
       if (!mounted) return;
-      setState(() => _fotoInAttesa = dati); // si vede l'anteprima: nessun avviso in basso
+      setState(() => _fotoInAttesa.addAll(dati)); // si vede l'anteprima: nessun avviso in basso
     } catch (_) {
       _avviso('Non riesco ad aprire le foto: controlla i permessi dell\'app.');
     }
+  }
+
+  Future<void> _ritaglia(int i) async {
+    final nuova = await ritagliaFoto(context, _fotoInAttesa[i]);
+    if (nuova != null && mounted && i < _fotoInAttesa.length) setState(() => _fotoInAttesa[i] = nuova);
   }
 
   Future<void> _scegliFile() async {
@@ -616,59 +1172,150 @@ class _ChatPageState extends State<ChatPage> {
       });
     }
     _giu();
+    _salvaConversazione();
   }
 
-  Widget _anteprimaFoto() => Container(
-        color: _t.sfondo,
-        padding: const EdgeInsets.fromLTRB(18, 6, 12, 0),
-        alignment: Alignment.centerLeft,
-        child: Stack(children: [
-          ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.memory(_fotoInAttesa!, height: 70, cacheHeight: 140)),
-          Positioned(
-            right: 0,
-            top: 0,
-            child: GestureDetector(
-              onTap: () => setState(() => _fotoInAttesa = null),
-              child: const CircleAvatar(radius: 11, backgroundColor: Colors.black54, child: Icon(Icons.close, size: 14, color: Colors.white)),
-            ),
+  /// Anteprima delle foto prima dell'invio: tocca per ingrandire, ✂ per
+  /// ritagliare, X per togliere; sotto, la didascalia (facoltativa).
+  Widget _anteprimaFoto() {
+    final t = _t;
+    return Container(
+      color: t.sfondo,
+      padding: const EdgeInsets.fromLTRB(14, 6, 12, 0),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(
+          height: 78,
+          child: ListView(scrollDirection: Axis.horizontal, children: [
+            for (var i = 0; i < _fotoInAttesa.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Stack(children: [
+                  GestureDetector(
+                    onTap: () => apriFoto(context, _fotoInAttesa[i]),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.memory(_fotoInAttesa[i], height: 74, width: 74, fit: BoxFit.cover, cacheHeight: 160),
+                    ),
+                  ),
+                  Positioned(
+                    right: 2,
+                    top: 2,
+                    child: GestureDetector(
+                      onTap: () => setState(() => _fotoInAttesa.removeAt(i)),
+                      child: const CircleAvatar(radius: 11, backgroundColor: Colors.black54, child: Icon(Icons.close, size: 14, color: Colors.white)),
+                    ),
+                  ),
+                  Positioned(
+                    left: 2,
+                    bottom: 2,
+                    child: GestureDetector(
+                      onTap: () => _ritaglia(i),
+                      child: const CircleAvatar(radius: 11, backgroundColor: Colors.black54, child: Icon(Icons.crop, size: 13, color: Colors.white)),
+                    ),
+                  ),
+                ]),
+              ),
+          ]),
+        ),
+        TextField(
+          controller: _didascalia,
+          style: TextStyle(fontSize: 13.5, color: t.testo),
+          textCapitalization: TextCapitalization.sentences,
+          decoration: InputDecoration(
+            hintText: 'Didascalia (facoltativa): cosa rappresenta la foto?',
+            hintStyle: TextStyle(fontSize: 13, color: t.testo3),
+            isDense: true,
+            border: InputBorder.none,
+            contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
           ),
-        ]),
-      );
+        ),
+      ]),
+    );
+  }
 
   bool get _ricercaWeb => (_aehtra?.archivio.leggi('ricerca-web') ?? '1') != '0';
 
-  Widget _barraScrittura() => Container(
-        color: _t.sfondo,
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-            child: Container(
-              decoration: BoxDecoration(color: _t.barra, borderRadius: BorderRadius.circular(26)),
+  static const _limiteCaratteri = 4000;
+  static const _nomiLunghezza = {'normale': 'Normale', 'breve': 'Breve', 'dettagliata': 'Dettagliata', 'una_frase': '1 frase'};
+
+  /// Tasto accanto alla casella: cambia la lunghezza delle risposte con un tocco.
+  Future<void> _cambiaLunghezza() async {
+    final s = _aehtra?.stile;
+    if (s == null) return;
+    const giro = ['normale', 'breve', 'dettagliata', 'una_frase'];
+    final prossima = giro[(giro.indexOf(s.lunghezza) + 1) % giro.length];
+    await s.impostaLunghezza(prossima);
+    _vibra('click');
+    if (mounted) setState(() {});
+  }
+
+  Widget _barraScrittura() {
+    final t = _t;
+    final n = _ctl.text.characters.length;
+    final lunghezza = _aehtra?.stile.lunghezza ?? 'normale';
+    return Container(
+      color: t.sfondo,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Row(children: [
+              // Lunghezza delle risposte: breve / dettagliata / una frase.
+              GestureDetector(
+                onTap: _cambiaLunghezza,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  decoration: BoxDecoration(border: Border.all(color: t.bordo), borderRadius: BorderRadius.circular(20)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.short_text_rounded, size: 15, color: t.testo3),
+                    const SizedBox(width: 4),
+                    Text('Risposta: ${_nomiLunghezza[lunghezza]}', style: TextStyle(fontSize: 11.5, color: t.testo2)),
+                  ]),
+                ),
+              ),
+              const Spacer(),
+              // Contatore dei caratteri (diventa arancione vicino al limite).
+              if (n > 0)
+                Text('$n / $_limiteCaratteri',
+                    style: TextStyle(fontSize: 11, color: n > _limiteCaratteri * .9 ? Colors.orangeAccent : t.testo3)),
+            ]),
+            const SizedBox(height: 4),
+            Container(
+              decoration: BoxDecoration(color: t.barra, borderRadius: BorderRadius.circular(26)),
               padding: const EdgeInsets.fromLTRB(2, 2, 6, 2),
               child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                 _menuAllega(),
                 Expanded(
                   child: TextField(
                     controller: _ctl,
+                    focusNode: _focus,
                     minLines: 1,
                     maxLines: 5,
+                    maxLength: _limiteCaratteri,
+                    maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                    buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
                     textInputAction: TextInputAction.newline,
                     keyboardType: TextInputType.multiline,
                     textCapitalization: TextCapitalization.sentences,
-                    style: TextStyle(fontSize: 16, color: _t.testo),
+                    style: TextStyle(fontSize: 16, color: t.testo),
                     decoration: InputDecoration(
-                      hintText: _ascolto ? 'Ti ascolto…' : (_conversazione ? 'Conversazione a voce…' : 'Scrivi ad Aethra'),
-                      hintStyle: TextStyle(color: _t.testo3),
+                      hintText: _ascolto
+                          ? 'Ti ascolto…'
+                          : (_conversazione
+                              ? 'Conversazione a voce…'
+                              : (_fotoInAttesa.isNotEmpty ? 'Cosa vuoi sapere della foto?' : 'Scrivi ad Aethra')),
+                      hintStyle: TextStyle(color: t.testo3),
                       border: InputBorder.none,
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 13),
                     ),
                   ),
                 ),
+                // Dettatura: tieni premuto per dettare il messaggio; tocco = conversazione a voce.
                 IconButton(
                   icon: Icon(_conversazione ? Icons.mic : Icons.mic_none,
-                      color: _conversazione ? (_ascolto ? Colors.redAccent : const Color(0xFFFF8A9A)) : _t.testo2),
+                      color: _conversazione ? (_ascolto ? Colors.redAccent : const Color(0xFFFF8A9A)) : t.testo2),
                   tooltip: _conversazione ? 'Conversazione a voce attiva: tocca per terminare' : 'Parla con Aethra',
                   onPressed: _microfono,
                 ),
@@ -680,19 +1327,23 @@ class _ChatPageState extends State<ChatPage> {
                     child: IconButton.filled(
                       padding: EdgeInsets.zero,
                       style: IconButton.styleFrom(
-                        backgroundColor: _t.invio,
-                        disabledBackgroundColor: _t.bordo,
+                        backgroundColor: t.invio,
+                        disabledBackgroundColor: t.bordo,
                       ),
-                      icon: Icon(Icons.arrow_upward_rounded, size: 22, color: _t.invioIcona),
-                      onPressed: _occupata ? null : () => _invia(),
+                      // Mentre Aethra scrive, il tasto diventa «ferma».
+                      icon: Icon(_occupata ? Icons.stop_rounded : Icons.arrow_upward_rounded, size: 22, color: t.invioIcona),
+                      tooltip: _occupata ? 'Ferma la risposta' : 'Invia',
+                      onPressed: _occupata ? _ferma : () => _invia(),
                     ),
                   ),
                 ),
               ]),
             ),
-          ),
+          ]),
         ),
-      );
+      ),
+    );
+  }
 }
 
 /// Sondaggio rapido (idea pannello admin "sondaggio rapido agli utenti"):

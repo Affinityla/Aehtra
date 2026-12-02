@@ -3,12 +3,14 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'archivio.dart';
 import 'contenuti.dart';
+import 'conversazioni.dart';
 import 'feedback.dart';
 import 'memoria.dart';
 import 'modello.dart';
 import 'nlm.dart';
 import 'personaggi.dart';
 import 'server.dart';
+import 'stile.dart';
 
 /// Da dove arriva una risposta di Aehtra.
 enum Fonte {
@@ -28,7 +30,14 @@ enum Fonte {
 class Risposta {
   final String testo;
   final Fonte fonte;
-  const Risposta(this.testo, this.fonte);
+  /// Millisecondi tra domanda e risposta (solo per le risposte del modello).
+  final int? ms;
+  /// La risposta è stata fermata a metà con il tasto «ferma».
+  final bool fermata;
+  /// Perché non ha risposto il modello (rete assente, pod spento…): l'app lo
+  /// mostra sopra la risposta di riserva, con il tasto «riprova».
+  final String? motivo;
+  const Risposta(this.testo, this.fonte, {this.ms, this.fermata = false, this.motivo});
 }
 
 /// Aehtra, la IA centrale: è l'unico punto da cui le app passano.
@@ -46,6 +55,20 @@ class Aehtra {
   final Archivio archivio;
   Nlm? rete;
   final List<Turno> storia = [];
+  late final Stile stile = Stile(archivio);
+  late final Conversazioni conversazioni = Conversazioni(archivio);
+
+  /// Modalità prova (solo admin): le risposte non finiscono nei feedback né
+  /// nella memoria, e l'app non salva la conversazione.
+  bool prova = false;
+
+  /// Foto dell'ultima domanda che ne aveva: si riattaccano alle 3 domande
+  /// successive, così «Altro?» o «cosa c'è scritto in basso?» funzionano
+  /// (2/12/2026). Una nuova foto le sostituisce; nuovaChat() le dimentica.
+  static const domandeConFoto = 3;
+  List<String> _fotoRecenti = const [];
+  int _domandeDopoFoto = 0;
+  bool get haFotoRecenti => _fotoRecenti.isNotEmpty && _domandeDopoFoto < domandeConFoto;
 
   Aehtra(
       {required this.memoria,
@@ -99,25 +122,40 @@ class Aehtra {
 
   /// Risponde: prima il suo modello, se non è raggiungibile memoria e piccola rete.
   /// Con [onPezzo] la risposta del modello arriva man mano (streaming).
-  Future<Risposta> rispondi(String domanda, {void Function(String testoFinora)? onPezzo, String? foto}) async {
+  ///
+  /// [foto]: data URL delle foto allegate a questa domanda (al massimo 3).
+  /// [lunghezza]: forza la lunghezza solo per questa domanda (per esempio
+  /// «una_frase» dal tasto rapido), senza cambiare quella scelta nel menu.
+  Future<Risposta> rispondi(String domanda,
+      {void Function(String testoFinora)? onPezzo, List<String> foto = const [], String? lunghezza}) async {
     final q = domanda.trim();
     if (q.isEmpty) return const Risposta('', Fonte.nessuna);
     _leggiNome(q);
-    _ricordaTurno(Turno(true, q, foto));
+    if (foto.isNotEmpty) {
+      _fotoRecenti = foto.take(3).toList();
+      _domandeDopoFoto = 0;
+    } else if (haFotoRecenti) {
+      _domandeDopoFoto++;
+    }
+    final fotoDaMandare = foto.isNotEmpty ? _fotoRecenti : (haFotoRecenti ? _fotoRecenti : const <String>[]);
+    _ricordaTurno(Turno(true, q, fotoDaMandare));
 
     String? motivo;
     if (modello.configurato) {
       try {
         final cronometro = Stopwatch()..start();
-        final a = await modello.chiedi(storia, onPezzo: onPezzo);
+        final lung = lunghezza ?? stile.lunghezza;
+        final a = await modello.chiedi(storia,
+            onPezzo: onPezzo,
+            stile: stile.istruzione(lunghezzaForzata: lung),
+            maxToken: switch (lung) { 'una_frase' => 120, 'breve' => 250, 'dettagliata' => 900, _ => 400 });
         cronometro.stop();
-        // la foto è già stata vista: non la si tiene in memoria
-        if (foto != null) {
-          final i = storia.lastIndexWhere((t) => t.io && t.foto != null);
-          if (i >= 0) storia[i] = Turno(true, storia[i].testo);
-        }
+        final fermata = modello.interrotta;
+        // le foto non restano nella cronologia: si riattaccano solo all'ultima domanda
+        _togliFoto();
         _ricordaTurno(Turno(false, a));
-        await memoria.impara(q, a);
+        if (prova) return Risposta(a, Fonte.modello, ms: cronometro.elapsedMilliseconds, fermata: fermata);
+        if (!fermata) await memoria.impara(q, a);
         // Qualche scambio precedente (idea "replay conversazione intera"): dà
         // un minimo di contesto al pannello admin oltre alla domanda/risposta
         // isolata, senza mandare tutta la cronologia a ogni messaggio.
@@ -129,10 +167,12 @@ class Aehtra {
           'risposta': senzaNome(a),
           'latenzaMs': cronometro.elapsedMilliseconds,
           if (cronologia.isNotEmpty) 'cronologia': cronologia.map((t) => {'io': t.io, 'testo': senzaNome(t.testo)}).toList(),
+          if (fotoDaMandare.isNotEmpty) 'foto': fotoDaMandare.length,
         });
-        return Risposta(a, Fonte.modello);
+        return Risposta(a, Fonte.modello, ms: cronometro.elapsedMilliseconds, fermata: fermata);
       } catch (e) {
-        motivo = e is String ? e : 'Non riesco a raggiungere il server.';
+        _togliFoto();
+        motivo = e is String ? e : _motivoRete(e);
       }
     } else {
       motivo = 'Non sono ancora collegata al mio server: tocca il titolo in alto per inserire l\'indirizzo.';
@@ -140,13 +180,83 @@ class Aehtra {
     storia.removeLast();
 
     final ricordo = memoria.ricorda(q);
-    if (ricordo != null) return Risposta(ricordo.a, Fonte.memoria);
+    if (ricordo != null) return Risposta(ricordo.a, Fonte.memoria, motivo: motivo);
     // La piccola rete gira sul telefono e può metterci minuti (30/11/2026: la
     // chat restava su "sta pensando" dopo un errore del server proprio qui).
     // Oltre 10 secondi si rinuncia e si mostra il motivo dell'errore.
     final f = await parlaDaSola(q).timeout(const Duration(seconds: 10), onTimeout: () => null);
-    if (f != null) return Risposta(f, Fonte.rete);
-    return Risposta(motivo, Fonte.nessuna);
+    if (f != null) return Risposta(f, Fonte.rete, motivo: motivo);
+    return Risposta(motivo, Fonte.nessuna, motivo: motivo);
+  }
+
+  void _togliFoto() {
+    for (var i = 0; i < storia.length; i++) {
+      if (storia[i].foto.isNotEmpty) storia[i] = Turno(storia[i].io, storia[i].testo);
+    }
+  }
+
+  /// Spiega in parole semplici un errore di rete (telefono offline, server lento).
+  static String _motivoRete(Object e) {
+    final t = e.toString();
+    if (e is SocketException || t.contains('SocketException') || t.contains('Failed host lookup')) {
+      return 'Il telefono non è connesso a internet: controlla Wi-Fi o dati mobili e riprova.';
+    }
+    if (t.contains('TimeoutException')) return 'Il server ci sta mettendo troppo a rispondere: riprova tra poco.';
+    return 'Non riesco a raggiungere il server.';
+  }
+
+  /// Ferma la risposta che sta arrivando: resta il testo scritto fin qui.
+  void interrompi() => modello.interrompi();
+
+  /// Rifà l'ultima domanda per avere una risposta diversa («chiedi di nuovo»).
+  /// Toglie dalla cronologia l'ultima domanda e la sua risposta, poi richiede.
+  Future<Risposta> rigenera(String domanda, {void Function(String testoFinora)? onPezzo}) async {
+    if (storia.isNotEmpty && !storia.last.io) storia.removeLast();
+    if (storia.isNotEmpty && storia.last.io && storia.last.testo == domanda.trim()) storia.removeLast();
+    // la domanda rifatta riusa le stesse foto senza contare come domanda nuova
+    if (_domandeDopoFoto > 0) _domandeDopoFoto--;
+    final r = await rispondi(domanda, onPezzo: onPezzo);
+    if (!prova && r.fonte == Fonte.modello) {
+      await feedback.aggiungi({'tipo': 'rigenera', 'domanda': senzaNome(domanda), 'risposta': senzaNome(r.testo)});
+    }
+    return r;
+  }
+
+  /// Nuova conversazione: Aehtra dimentica la cronologia e le foto.
+  void nuovaChat() {
+    storia.clear();
+    _fotoRecenti = const [];
+    _domandeDopoFoto = 0;
+  }
+
+  /// Riapre una conversazione salvata: gli ultimi turni tornano nella cronologia.
+  void riprendi(Conversazione c) {
+    nuovaChat();
+    for (final m in c.messaggi) {
+      if (m.testo.trim().isEmpty) continue;
+      _ricordaTurno(Turno(m.io, m.testo));
+    }
+  }
+
+  /// Pollice su o giù su una risposta.
+  Future<void> vota(String domanda, String risposta, bool su) async {
+    if (prova) return;
+    await feedback.aggiungi({'tipo': 'voto', 'voto': su ? 'su' : 'giu', 'domanda': senzaNome(domanda), 'risposta': senzaNome(risposta)});
+    feedback.invia();
+  }
+
+  /// Segnalazione di una risposta, con un'etichetta (sbagliata, vaga, foto…):
+  /// finisce nella coda del pannello admin come materiale per l'addestramento.
+  Future<void> segnala(String domanda, String risposta, String etichetta, {String nota = ''}) async {
+    if (prova) return;
+    await feedback.aggiungi({
+      'tipo': 'segnalazione',
+      'etichetta': etichetta,
+      'domanda': senzaNome(domanda),
+      'risposta': senzaNome(risposta),
+      if (nota.trim().isNotEmpty) 'nota': senzaNome(nota.trim()),
+    });
+    feedback.invia();
   }
 
   /// Nome che chi usa l'app ha detto ad Aehtra («mi chiamo…»). Resta solo

@@ -11,9 +11,10 @@ import 'server.dart';
 class Turno {
   final bool io;
   final String testo;
-  /// Foto allegata (data URL base64), solo per il messaggio appena scritto.
-  final String? foto;
-  const Turno(this.io, this.testo, [this.foto]);
+  /// Foto allegate (data URL base64): al massimo 3, solo sul messaggio appena
+  /// scritto. Aehtra le riattacca alle domande che seguono (vedi aehtra.dart).
+  final List<String> foto;
+  const Turno(this.io, this.testo, [this.foto = const []]);
 }
 
 /// Il modello linguistico di Aehtra, addestrato e affinato appositamente, che gira sul pod RunPod.
@@ -159,6 +160,21 @@ class Modello {
   static String pulisci(String s) =>
       s.replaceAll(RegExp(r'<think>[\s\S]*?</think>'), '').replaceAll(RegExp(r'^[\s\S]*</think>'), '').trim();
 
+  /// Istruzione aggiunta quando l'ultima domanda porta con sé una foto
+  /// (2/12/2026: «Altro?» dopo una foto veniva capito come «hai altre foto?»).
+  static const istruzioniFoto =
+      'Nell\'ultimo messaggio ci sono una o più foto. Guardale con attenzione prima di rispondere. '
+      'Se è la prima domanda sulla foto, descrivi in ordine: cosa si vede in generale, poi i dettagli, '
+      'poi il testo che riesci a leggere. Di\' chiaramente cosa non riesci a leggere o vedere bene '
+      '(sfocato, troppo piccolo, tagliato) invece di inventarlo. '
+      'Se la domanda è breve come "Altro?", "E poi?", "Dimmi di più", vuol dire: continua a parlare '
+      'di questa stessa foto, aggiungendo dettagli che non hai ancora detto.';
+
+  /// Si mette a true per fermare la risposta che sta arrivando (tasto «ferma»).
+  bool _interrotta = false;
+  bool get interrotta => _interrotta;
+  void interrompi() => _interrotta = true;
+
   /// Vero solo se l'ultimo controllo di salute ha detto che la voce del pod è pronta.
   bool voceDisponibile = false;
 
@@ -239,7 +255,10 @@ class Modello {
   /// Con [onPezzo] la risposta arriva in streaming (30/11/2026): [onPezzo]
   /// riceve il testo scritto finora a ogni nuovo pezzo, e il Future restituisce
   /// la risposta completa alla fine.
-  Future<String> chiedi(List<Turno> storia, {void Function(String testoFinora)? onPezzo}) async {
+  Future<String> chiedi(List<Turno> storia,
+      {void Function(String testoFinora)? onPezzo, String stile = '', int maxToken = 400}) async {
+    _interrotta = false;
+    final conFoto = storia.isNotEmpty && storia.last.io && storia.last.foto.isNotEmpty;
     // 1/12/2026: Aehtra conosce un nome solo se chi scrive glielo dice in chat
     // («mi chiamo…»); quel nome resta salvato solo su questo telefono.
     final nome = _archivio.leggi('nome-utente') ?? '';
@@ -253,20 +272,24 @@ class Modello {
       'messages': [
         {'role': 'system', 'content': istruzioni},
         {'role': 'system', 'content': chiScrive},
+        // Tono, lunghezza, tipo e lingua scelti nel menu (vedi stile.dart).
+        if (stile.isNotEmpty) {'role': 'system', 'content': stile},
+        if (conFoto) {'role': 'system', 'content': istruzioniFoto},
         for (var i = 0; i < storia.length; i++)
           {
             'role': storia[i].io ? 'user' : 'assistant',
-            // La foto parte solo con l'ultimo messaggio, non a ogni domanda dopo.
-            'content': storia[i].foto != null && i == storia.length - 1
+            // Le foto partono solo con l'ultimo messaggio (Aehtra le riattacca
+            // da sola alle domande che seguono, vedi aehtra.dart).
+            'content': storia[i].foto.isNotEmpty && i == storia.length - 1
                 ? [
                     {'type': 'text', 'text': storia[i].testo},
-                    {'type': 'image_url', 'image_url': {'url': storia[i].foto}},
+                    for (final f in storia[i].foto) {'type': 'image_url', 'image_url': {'url': f}},
                   ]
                 : storia[i].testo,
           },
       ],
       'temperature': 0.7,
-      'max_tokens': 400,
+      'max_tokens': maxToken,
     });
     if (manuale) {
       try {
@@ -302,6 +325,9 @@ class Modello {
     var resto = '';
     String? errore;
     await for (final pezzo in r.stream.transform(utf8.decoder).timeout(const Duration(seconds: 60))) {
+      // Tasto «ferma»: si esce dal ciclo, la connessione si chiude e resta
+      // il testo scritto fin qui.
+      if (_interrotta) break;
       resto += pezzo;
       int i;
       while ((i = resto.indexOf('\n\n')) >= 0) {
@@ -328,6 +354,7 @@ class Modello {
       }
     }
     final testo = pulisci(grezzo.toString());
+    if (testo.isEmpty && _interrotta) return '(risposta fermata)';
     if (testo.isEmpty) throw errore ?? 'Il modello ha dato una risposta vuota.';
     return testo;
   }
