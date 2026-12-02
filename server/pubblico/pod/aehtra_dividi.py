@@ -18,7 +18,7 @@ import json, random, re, sys
 GIOCO_DOMANDA = re.compile(
     r"enigm|indizi|\bAFFINITY\b|affinit[aà]|caso giallo|capitol[oi]\b|giocator|parola prevista|riesamina|"
     r"\b(NOVA|ATLAS|LOKI|NYX|ECHO)\b|che (legame|rapporto)|espansion|regista|difficolt[aà] dell|voti:|cinque voti|"
-    r"dimmi la soluzione|ho vinto|parola (nascosta|segreta)", re.I)
+    r"dimmi la soluzione|parola (nascosta|segreta)", re.I)
 GIOCO_RISPOSTA = re.compile(r"enigm|indizi|\bAFFINITY\b|giocator|riesamina|\b(NOVA|ATLAS|LOKI|NYX|ECHO)\b|parola (nascosta|segreta)|lasciata trovare", re.I)
 GIOCO_SISTEMA = re.compile(r"Enigma in corso|REGISTRO|JSON|assistente del gioco|word association|asociaciones|associations de mots|Wortassoziation", re.I)
 ANAGRAMMA = re.compile(r"anagramm", re.I)
