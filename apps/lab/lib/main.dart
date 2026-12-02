@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'schermate/chat.dart';
 import 'servizi/notifiche.dart';
 import 'tema.dart';
+import 'servizi/senza_chiavi.dart';
 
 /// Impostata da ChatPage appena Aehtra è pronta (vedi avviaAehtra()): finché
 /// resta null, un errore capitato prima dell'avvio va semplicemente perso,
@@ -22,7 +23,7 @@ void _segnalaErroreApp(Object errore, StackTrace? stack) {
   try {
     a.feedback.aggiungi({
       'tipo': 'errore_app',
-      'messaggio': errore.toString().length > 500 ? errore.toString().substring(0, 500) : errore.toString(),
+      'messaggio': senzaChiavi(errore).length > 500 ? senzaChiavi(errore).substring(0, 500) : senzaChiavi(errore),
       if (stack != null) 'stack': stack.toString().split('\n').take(6).join('\n'),
     });
   } catch (_) {}

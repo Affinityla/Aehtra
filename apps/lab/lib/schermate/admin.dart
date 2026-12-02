@@ -11,6 +11,7 @@ import 'personalita.dart';
 import 'file_addestramento.dart';
 import '../servizi/dispositivo.dart';
 import 'indietro.dart';
+import '../servizi/senza_chiavi.dart';
 
 /// Pannello admin dell'app Aehtra Lab: visibile solo a chi ha la chiave admin
 /// in archivio (arriva da sola accedendo con Google col tuo account, vedi
@@ -135,7 +136,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     } on TimeoutException {
       problema = 'Il riepilogo non è arrivato in 60 secondi (il pod si sta avviando o RunPod è lento): riprova con ↻ tra poco.';
     } catch (e) {
-      problema = 'Connessione non riuscita ($e).';
+      problema = 'Connessione non riuscita (${senzaChiavi(e)}).';
     }
     if (!mounted) return;
     setState(() {

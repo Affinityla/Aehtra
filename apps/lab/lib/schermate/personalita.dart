@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import '../servizi/voce.dart';
 import '../tema.dart';
+import '../servizi/senza_chiavi.dart';
 
 /// Personalità di Aehtra (30/11/2026, pannello admin): il carattere con cui
 /// risponde in chat e la voce con cui parla. Valgono per tutti; si salvano sul
@@ -78,7 +79,7 @@ class _PersonalitaPageState extends State<PersonalitaPage> {
     } catch (e) {
       setState(() {
         _carico = false;
-        _errore = 'Non riesco a leggere la personalità: $e';
+        _errore = 'Non riesco a leggere la personalità: ${senzaChiavi(e)}';
       });
     }
   }
@@ -124,7 +125,7 @@ class _PersonalitaPageState extends State<PersonalitaPage> {
             content: Text('Salvato. Il carattere vale dal prossimo messaggio; la voce nuova è pronta tra qualche minuto.')));
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Non salvato: $e')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Non salvato: ${senzaChiavi(e)}')));
     } finally {
       if (mounted) setState(() => _salvo = false);
     }

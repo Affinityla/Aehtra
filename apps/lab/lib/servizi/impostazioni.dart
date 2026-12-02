@@ -2,7 +2,7 @@ import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/services.dart';
 
 /// Versione dell'app mostrata nella schermata «Novità».
-const kVersioneApp = '0.18.25';
+const kVersioneApp = '0.18.26';
 
 /// Le novità di questa versione (schermata «Novità», una volta sola per versione).
 /// REGOLA (Andrei, 2/12/2026): in [kNovita] solo novità del chatbot, cioè cose che
@@ -14,8 +14,7 @@ const kNovita = <String>[];
 // Novità di sistema (pannello admin, pod, addestramento, costi): le vede solo l'admin,
 // nello stesso pannello, sotto quelle della chat (2/12/2026, richiesta di Andrei).
 const kNovitaAdmin = <String>[
-  'Addestramento: nuovo tasto «Salva sul server»: con un tocco copia dal pod al server sia l\'adattatore di Aethra sia quello di AFFINITY, ognuno nel suo posto, con la barra di caricamento.',
-  'File d\'addestramento: selezione multipla (tieni premuto un file → «Seleziona più file») per eliminare o segnare addestrati più file insieme, con «+ tutti gli addestrati».',
+  'Sicurezza: nei messaggi d\'errore la chiave admin non compare più (prima si vedeva per intero nell\'indirizzo).',
 ];
 
 /// Le novità da mostrare: per l'admin anche quelle di sistema.

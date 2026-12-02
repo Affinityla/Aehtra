@@ -8,6 +8,7 @@ import 'package:flutter_pcm_sound/flutter_pcm_sound.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
+import 'senza_chiavi.dart';
 
 /// Parlare con Aehtra a voce (30/11/2026).
 ///
@@ -272,7 +273,7 @@ class Lettore {
       if (e is String) {
         errore = e;
       } else {
-        final testo = e.toString();
+        final testo = senzaChiavi(e);
         errore = 'La voce di Aethra non è disponibile: ${testo.length > 160 ? testo.substring(0, 160) : testo}';
       }
     } finally {
