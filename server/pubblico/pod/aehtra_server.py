@@ -232,6 +232,7 @@ def salute():
     risposta["spazioModelloGB"] = _spazio_modello()
     risposta["spazioDisco"] = _spazio_disco()
     risposta["voce"] = _stato_voce()
+    risposta["strade"] = {**_strade, "chat_attive": _chat_attive[0]}
     return risposta
 
 
@@ -420,8 +421,77 @@ def _parti(c):
     return out or [{"type": "text", "text": ""}]
 
 
+# --- Due strade, chat ed enigmi (2/12/2026) -----------------------------------
+# Stesso modello, ma il server sa chi chiama: la chat (app di Aethra, gioco)
+# arriva da /v1/chat/completions, gli enigmi di AFFINITY dal servizio a parte
+# (aehtra_enigmi.py) da /enigmi/completions. Gli enigmi vanno uno alla volta e
+# partono solo quando nessuna chat sta generando: la chat passa sempre prima.
+_strade = {"chat": 0, "enigmi": 0, "enigmi_attese": 0}
+_chat_attive = [0]
+_conta = threading.Lock()
+_turno_enigmi = threading.Lock()
+STATO_ENIGMI = os.environ.get("AEHTRA_DIR", "/workspace/aehtra") + "/enigmi/stato.json"
+
+
+def _chat_inizia():
+    with _conta:
+        _chat_attive[0] += 1
+        _strade["chat"] += 1
+
+
+def _chat_finisce():
+    with _conta:
+        _chat_attive[0] = max(0, _chat_attive[0] - 1)
+
+
+def _con_fine(gen):
+    try:
+        yield from gen
+    finally:
+        _chat_finisce()
+
+
 @app.post("/v1/chat/completions")
 def chat(req: RichiestaChat):
+    _chat_inizia()
+    try:
+        r = _rispondi(req)
+    except BaseException:
+        _chat_finisce()
+        raise
+    if isinstance(r, StreamingResponse):
+        r.body_iterator = _con_fine(r.body_iterator)  # la chat resta «attiva» finché lo streaming non finisce
+        return r
+    _chat_finisce()
+    return r
+
+
+@app.post("/enigmi/completions")
+def enigmi(req: RichiestaChat):
+    req.stream = False
+    with _turno_enigmi:  # un enigma alla volta
+        attesa = time.time()
+        if _chat_attive[0] > 0:
+            with _conta:
+                _strade["enigmi_attese"] += 1
+        while _chat_attive[0] > 0 and time.time() - attesa < 300:
+            time.sleep(0.5)
+        with _conta:
+            _strade["enigmi"] += 1
+        return _rispondi(req)
+
+
+@app.get("/enigmi/stato")
+def enigmi_stato():
+    try:
+        with open(STATO_ENIGMI) as f:
+            stato = json.load(f)
+    except Exception:
+        stato = {"attivo": False, "nota": "servizio enigmi non ancora partito"}
+    return {**stato, "richieste": _strade["enigmi"], "attese_per_chat": _strade["enigmi_attese"]}
+
+
+def _rispondi(req: RichiestaChat):
     if not _stato["pronto"]:
         msg = "Il modello si sta ancora caricando, riprova tra poco." if not _stato["errore"] else ("Modello non disponibile: " + _stato["errore"])
         return {"choices": [{"message": {"role": "assistant", "content": msg}}]}

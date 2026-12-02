@@ -52,6 +52,13 @@ N_ENIGMI = int(os.environ.get("ENIGMI", "30"))
 PORTA = int(os.environ.get("PORTA", "8000"))
 INTERVALLO = float(os.environ.get("INTERVALLO_ORE", "2")) * 3600
 ENIGMI_OGNI = float(os.environ.get("ENIGMI_ORE", "1")) * 3600
+# Enigmi separati da Aethra (2/12/2026): li crea un servizio a parte (aehtra_enigmi.py) con
+# cartella, registro e stato suoi; qui restano chat, feedback e addestramento.
+# ENIGMI_SEPARATI=0 riporta tutto com'era (gli enigmi tornano dentro questo ciclo).
+ENIGMI_SEPARATI = os.environ.get("ENIGMI_SEPARATI", "1") != "0"
+# Strada del server usata per gli enigmi: aehtra_enigmi.py la cambia in /enigmi/completions,
+# così il server sa che sono enigmi e fa passare prima la chat.
+STRADA_ENIGMI = "/v1/chat/completions"
 NOME = "aehtra"
 
 
@@ -547,7 +554,7 @@ def studia_file(id_modello):
 
 
 def chiedi(id_modello, prompt):
-    r = http("POST", f"http://127.0.0.1:{PORTA}/v1/chat/completions", {
+    r = http("POST", f"http://127.0.0.1:{PORTA}{STRADA_ENIGMI}", {
         "model": id_modello,
         "messages": [{"role": "user", "content": prompt + " /no_think"}],
         "temperature": 0.9, "max_tokens": 1400,
@@ -826,7 +833,7 @@ def classifica_vecchi(id_modello, massimo=120):
               "«perche» è una frase breve. Se nessuna sottocategoria va bene, scrivine una nuova breve dentro la categoria giusta."
         )
         try:
-            out = http("POST", f"http://127.0.0.1:{PORTA}/v1/chat/completions", {
+            out = http("POST", f"http://127.0.0.1:{PORTA}{STRADA_ENIGMI}", {
                 "model": id_modello, "messages": [{"role": "user", "content": prompt + " /no_think"}],
                 "temperature": 0.2, "max_tokens": 1600}, attesa=300)
             lotto = estrai_enigmi(re.sub(r"<think>[\s\S]*?</think>", "", out["choices"][0]["message"]["content"]))
@@ -1111,7 +1118,7 @@ def rivedi_enigmi(id_modello):
             )
             for _ in range(3):
                 try:
-                    r = http("POST", f"http://127.0.0.1:{PORTA}/v1/chat/completions", {
+                    r = http("POST", f"http://127.0.0.1:{PORTA}{STRADA_ENIGMI}", {
                         "model": id_modello, "messages": [{"role": "user", "content": prompt + " /no_think"}],
                         "temperature": 0.8, "max_tokens": 200}, attesa=180)
                     t = re.sub(r"<think>[\s\S]*?</think>", "", r["choices"][0]["message"]["content"]).strip()
@@ -1134,6 +1141,42 @@ def rivedi_enigmi(id_modello):
         else:
             log(f"Revisione di «{parola}» non riuscita: ci riprovo più tardi.")
     return fatti
+
+
+_ENIGMI = {"ultimo": time.time()}
+
+
+def ciclo_enigmi_vecchio(id_modello):
+    """Il giro degli enigmi com'era prima del 2/12/2026 (solo con ENIGMI_SEPARATI=0)."""
+    try:
+        rivedi_enigmi(id_modello)
+    except Exception as e:
+        log("Revisioni non fatte (ciclo):", e)
+    # «Crea enigmi ora» dal pannello admin (1/12/2026): il server la consegna una volta sola
+    try:
+        richiesta = http("GET", f"{SERVER}/api/enigmi-crea-ora?k={TOKEN_URL}").get("richiesta")
+        if richiesta:
+            log("Crea enigmi ora (admin):", richiesta)
+            n = crea_enigmi(id_modello, richiesta)
+            http("POST", f"{SERVER}/api/enigmi-crea-ora?k={TOKEN_URL}", {"fatto": richiesta.get("id"), "creati": n})
+            log("Enigmi creati su richiesta dell'admin:", n)
+    except Exception as e:
+        log("Crea enigmi ora non riuscito:", e)
+    # Enigmi nuovi anche mentre il pod resta acceso (1/12/2026): prima si
+    # creavano solo all'accensione, quindi con il pod sempre acceso non ne
+    # arrivavano più. Ogni ENIGMI_ORE ore (predefinito 1) ne crea un lotto;
+    # la pausa dal pannello admin o dalla chat viene controllata dentro.
+    if time.time() - _ENIGMI["ultimo"] >= ENIGMI_OGNI:
+        _ENIGMI["ultimo"] = time.time()
+        try:
+            n = crea_enigmi(id_modello)
+            log("Enigmi creati (ciclo):", n)
+        except Exception as e:
+            log("Enigmi non creati (ciclo):", e)
+        try:
+            classifica_vecchi(id_modello, massimo=36)
+        except Exception as e:
+            log("Enigmi non classificati (ciclo):", e)
 
 
 def main():
@@ -1170,18 +1213,21 @@ def main():
             scrivi_stato("annullato", dettagli)
             segnala_evento("riaddestramento_annullato", dettagli=dettagli)
     registra_pod()
-    try:
-        riepilogo["enigmi_creati"] = crea_enigmi(id_modello)
-    except Exception as e:
-        log("Enigmi non creati:", e)
-    try:
-        riepilogo["enigmi_classificati"] = classifica_vecchi(id_modello)
-    except Exception as e:
-        log("Enigmi non classificati:", e)
-    try:
-        riepilogo["enigmi_rivisti"] = rivedi_enigmi(id_modello)
-    except Exception as e:
-        log("Revisioni non fatte:", e)
+    if ENIGMI_SEPARATI:
+        log("Enigmi: li gestisce il servizio a parte (aehtra_enigmi.py).")
+    else:
+        try:
+            riepilogo["enigmi_creati"] = crea_enigmi(id_modello)
+        except Exception as e:
+            log("Enigmi non creati:", e)
+        try:
+            riepilogo["enigmi_classificati"] = classifica_vecchi(id_modello)
+        except Exception as e:
+            log("Enigmi non classificati:", e)
+        try:
+            riepilogo["enigmi_rivisti"] = rivedi_enigmi(id_modello)
+        except Exception as e:
+            log("Revisioni non fatte:", e)
     try:
         riepilogo["diario"] = scrivi_diario(id_modello)
     except Exception as e:
@@ -1198,43 +1244,15 @@ def main():
     # e riavvia il proprio server — senza bisogno di spegnere e riaccendere.
     log(f"Ciclo di auto-riaddestramento attivo: controllo ogni {INTERVALLO/3600:g} ore.")
     ultimo = time.time()
-    ultimi_enigmi = time.time()
     while True:
         # ogni 10 minuti: gli enigmi rimandati dall'admin vengono rivisti subito
         time.sleep(600)
-        try:
-            rivedi_enigmi(id_modello)
-        except Exception as e:
-            log("Revisioni non fatte (ciclo):", e)
-        # «Crea enigmi ora» dal pannello admin (1/12/2026): il server la consegna una volta sola
-        try:
-            richiesta = http("GET", f"{SERVER}/api/enigmi-crea-ora?k={TOKEN_URL}").get("richiesta")
-            if richiesta:
-                log("Crea enigmi ora (admin):", richiesta)
-                n = crea_enigmi(id_modello, richiesta)
-                http("POST", f"{SERVER}/api/enigmi-crea-ora?k={TOKEN_URL}", {"fatto": richiesta.get("id"), "creati": n})
-                log("Enigmi creati su richiesta dell'admin:", n)
-        except Exception as e:
-            log("Crea enigmi ora non riuscito:", e)
+        if not ENIGMI_SEPARATI:
+            ciclo_enigmi_vecchio(id_modello)
         try:
             scrivi_diario(id_modello)
         except Exception as e:
             log("Diario non scritto (ciclo):", e)
-        # Enigmi nuovi anche mentre il pod resta acceso (1/12/2026): prima si
-        # creavano solo all'accensione, quindi con il pod sempre acceso non ne
-        # arrivavano più. Ogni ENIGMI_ORE ore (predefinito 1) ne crea un lotto;
-        # la pausa dal pannello admin o dalla chat viene controllata dentro.
-        if time.time() - ultimi_enigmi >= ENIGMI_OGNI:
-            ultimi_enigmi = time.time()
-            try:
-                n = crea_enigmi(id_modello)
-                log("Enigmi creati (ciclo):", n)
-            except Exception as e:
-                log("Enigmi non creati (ciclo):", e)
-            try:
-                classifica_vecchi(id_modello, massimo=36)
-            except Exception as e:
-                log("Enigmi non classificati (ciclo):", e)
         try:
             studia_file(id_modello)
         except Exception as e:

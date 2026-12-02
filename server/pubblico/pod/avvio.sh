@@ -4,7 +4,7 @@
 mkdir -p /workspace/aehtra/script
 cd /workspace/aehtra/script || exit 1
 S=${AFFINITY_URL:-https://aehtra.giveme1m.it}
-for f in aehtra_avvio.py aehtra_addestra.py aehtra_server.py aehtra_voce.py aehtra_adattatore.py aehtra_valuta.py; do
+for f in aehtra_avvio.py aehtra_enigmi.py aehtra_addestra.py aehtra_server.py aehtra_voce.py aehtra_adattatore.py aehtra_valuta.py; do
   curl -fsSL "$S/pod/$f" -o "$f.nuovo" && mv "$f.nuovo" "$f"
 done
 python3 -c "import fastapi, uvicorn" 2>/dev/null || pip install -q fastapi uvicorn
@@ -70,4 +70,11 @@ python3 -c "import transformers, accelerate, bitsandbytes, peft, sentencepiece" 
 ) >> /workspace/aehtra/vllm_installa.log 2>&1 &
 # Su un pod nuovo si riprende dal server principale quello che Aehtra ha imparato.
 python3 aehtra_adattatore.py scarica >> /workspace/aehtra/avvio.log 2>&1
+# Enigmi di AFFINITY (2/12/2026): servizio a parte, con registro suo. Aspetta da solo che
+# Aethra sia pronta; se si ferma per un errore riparte dopo un minuto. Con ENIGMI_SEPARATI=0
+# esce subito e gli enigmi tornano dentro aehtra_avvio.py come prima.
+mkdir -p /workspace/aehtra/enigmi
+[ "${ENIGMI_SEPARATI:-1}" != "0" ] && (
+  while true; do python3 aehtra_enigmi.py; sleep 60; done
+) >> /workspace/aehtra/enigmi/enigmi.log 2>&1 &
 python3 aehtra_avvio.py >> /workspace/aehtra/avvio.log 2>&1
