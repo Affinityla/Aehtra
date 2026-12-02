@@ -131,13 +131,16 @@ class Aehtra {
     final q = domanda.trim();
     if (q.isEmpty) return const Risposta('', Fonte.nessuna);
     _leggiNome(q);
+    var fotoDaMandare = const <String>[];
     if (foto.isNotEmpty) {
       _fotoRecenti = foto.take(3).toList();
       _domandeDopoFoto = 0;
+      fotoDaMandare = _fotoRecenti;
     } else if (haFotoRecenti) {
+      // si decide prima di contare: la foto resta per 3 domande dopo quella
+      fotoDaMandare = _fotoRecenti;
       _domandeDopoFoto++;
     }
-    final fotoDaMandare = foto.isNotEmpty ? _fotoRecenti : (haFotoRecenti ? _fotoRecenti : const <String>[]);
     _ricordaTurno(Turno(true, q, fotoDaMandare));
 
     String? motivo;

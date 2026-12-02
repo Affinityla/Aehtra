@@ -12,6 +12,7 @@ class CodaFeedback {
   final Archivio _archivio;
   final Server _server;
   bool _invio = false;
+  bool _ripeti = false;
 
   CodaFeedback(Directory cartella, this._archivio, this._server) : file = File('${cartella.path}/feedback_coda.jsonl');
 
@@ -54,28 +55,44 @@ class CodaFeedback {
   }
 
   /// Manda al server gli eventi in coda. Restituisce quanti ne sono partiti.
+  /// Se arriva una nuova richiesta mentre un invio è in corso, alla fine del
+  /// giro ne parte un altro: gli eventi aggiunti nel frattempo non si perdono.
   Future<int> invia() async {
-    if (_invio) return 0;
-    _invio = true;
-    try {
-      if (!await file.exists()) return 0;
-      final righe = (await file.readAsLines()).where((l) => l.trim().isNotEmpty).toList();
-      var inviati = 0;
-      while (inviati < righe.length) {
-        final lotto = righe.skip(inviati).take(200).map((l) => jsonDecode(l)).toList();
-        final r = await _server.post('/api/fb/eventi', lotto);
-        if (r.statusCode != 200) break;
-        inviati += lotto.length;
-      }
-      if (inviati > 0) {
-        final resto = righe.skip(inviati).join('\n');
-        await file.writeAsString(resto.isEmpty ? '' : '$resto\n', flush: true);
-      }
-      return inviati;
-    } catch (_) {
+    if (_invio) {
+      _ripeti = true;
       return 0;
+    }
+    _invio = true;
+    var totale = 0;
+    try {
+      do {
+        _ripeti = false;
+        totale += await _giro();
+      } while (_ripeti);
+      return totale;
+    } catch (_) {
+      return totale;
     } finally {
       _invio = false;
     }
+  }
+
+  Future<int> _giro() async {
+    if (!await file.exists()) return 0;
+    final righe = (await file.readAsLines()).where((l) => l.trim().isNotEmpty).toList();
+    var inviati = 0;
+    while (inviati < righe.length) {
+      final lotto = righe.skip(inviati).take(200).map((l) => jsonDecode(l)).toList();
+      final r = await _server.post('/api/fb/eventi', lotto);
+      if (r.statusCode != 200) break;
+      inviati += lotto.length;
+    }
+    if (inviati > 0) {
+      // si rilegge il file: toglie solo gli eventi partiti, tiene quelli arrivati nel frattempo
+      final ora = (await file.readAsLines()).where((l) => l.trim().isNotEmpty).toList();
+      final resto = ora.skip(inviati).join('\n');
+      await file.writeAsString(resto.isEmpty ? '' : '$resto\n', flush: true);
+    }
+    return inviati;
   }
 }
