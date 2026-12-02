@@ -16,7 +16,7 @@ def norm(s):
 
 def chiedi(msgs, max_tokens=40, temperature=0.0):
     corpo = json.dumps({"messages": msgs, "max_tokens": max_tokens, "temperature": temperature}).encode()
-    rq = urllib.request.Request("http://127.0.0.1:8000/v1/chat/completions", data=corpo, headers={"content-type": "application/json"})
+    rq = urllib.request.Request("http://127.0.0.1:8000" + os.environ.get("VALUTA_STRADA", "/v1/chat/completions"), data=corpo, headers={"content-type": "application/json"})
     return json.loads(urllib.request.urlopen(rq, timeout=120).read())["choices"][0]["message"]["content"]
 
 tutte_righe = [json.loads(r) for r in open(sys.argv[1]) if r.strip()]

@@ -571,6 +571,8 @@ def lotto_avvia(request: Request):
         return {"ok": False, "errore": "C'è già un addestramento in corso."}
     s = os.environ.get("AFFINITY_URL", "https://aehtra.giveme1m.it")
     cmd = (f"cd /workspace/aehtra/script && curl -fsSL {s}/pod/lotto.sh -o lotto_app.sh && "
-           "PEZZO=caricati EPOCHE=2 bash lotto_app.sh > /workspace/lotto_app.log 2>&1")
+           # prima la chat (Aethra), poi gli enigmi (AFFINITY): ognuno solo se ha file approvati
+           "PEZZO=caricati EPOCHE=2 BERSAGLIO=aethra bash lotto_app.sh > /workspace/lotto_app.log 2>&1; "
+           "PEZZO=caricati EPOCHE=2 BERSAGLIO=affinity bash lotto_app.sh > /workspace/lotto_app_affinity.log 2>&1")
     subprocess.Popen(["bash", "-c", cmd], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return {"ok": True}
