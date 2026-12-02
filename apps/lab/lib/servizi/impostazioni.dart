@@ -2,7 +2,7 @@ import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/services.dart';
 
 /// Versione dell'app mostrata nella schermata «Novità».
-const kVersioneApp = '0.18.16';
+const kVersioneApp = '0.18.17';
 
 /// Le novità di questa versione (schermata «Novità», una volta sola per versione).
 /// REGOLA (Andrei, 2/12/2026): in [kNovita] solo novità del chatbot, cioè cose che
@@ -10,13 +10,15 @@ const kVersioneApp = '0.18.16';
 /// addestramento) vanno in [kNovitaAdmin]: le vede solo l'admin. Ogni versione
 /// riparte da liste nuove. Se non c'è niente da mostrare la schermata non compare.
 const kNovita = <String>[
+  'Conversazione a voce più rapida: Aethra capisce prima che hai finito di parlare (circa un secondo di pausa invece di due).',
+  'La voce parte quasi subito: l\'audio arriva a pezzetti mentre Aethra lo genera, senza aspettare la fine della frase.',
   'Conversazione a voce: dopo la prima risposta Aethra torna ad ascoltarti da sola, senza bloccarsi col microfono acceso.',
-  'La voce di Aethra parte prima: la prima frase viene letta appena ne è pronto un pezzo breve.',
 ];
 
 // Novità di sistema (pannello admin, pod, addestramento, costi): le vede solo l'admin,
 // nello stesso pannello, sotto quelle della chat (2/12/2026, richiesta di Andrei).
 const kNovitaAdmin = <String>[
+  'Pod: nuova strada /v1/audio/speech/flusso per la voce a pezzetti (serve riavviare il pod perché la prenda).',
   'Addestramento: se il pod si ferma o viene migrato a metà, il tasto «Addestra adesso» non resta più bloccato su «in corso».',
   'Addestramento: nuova scheda «Com\'è andata» con esame prima e dopo, perdita, voti per materia e verdetto colorato.',
   'Pod: tasti «Copia nome» e «Incolla» nella conferma per eliminare un pod.',

@@ -36,6 +36,7 @@ import numpy as np
 import soundfile as sf
 import torch
 from fastapi import FastAPI, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 SERVER = os.environ.get("AFFINITY_URL", "https://aehtra.giveme1m.it")
@@ -290,6 +291,43 @@ def parla(req: Richiesta):
     buf = io.BytesIO()
     sf.write(buf, audio, sr, format="WAV", subtype="PCM_16")
     return Response(buf.getvalue(), media_type="audio/wav")
+
+
+# Voce a flusso (2/12/2026): invece di un file .wav per frase, l'audio esce a pezzetti
+# (PCM 16 bit mono, 24 kHz) mentre il modello lo genera: la prima parola si sente
+# dopo qualche decimo di secondo invece di aspettare la frase intera.
+CAMPIONI = 24000
+PEZZO_FLUSSO = int(os.environ.get("AEHTRA_VOCE_PEZZO", "8"))  # passi del codec per pezzo (~0,67 s di audio)
+
+
+def _pcm(a):
+    a = np.clip(np.asarray(a, dtype=np.float32).reshape(-1), -1.0, 1.0)
+    return (a * 32767.0).astype("<i2").tobytes()
+
+
+@app.post("/parla_flusso")
+def parla_flusso(req: Richiesta):
+    if not _stato["pronta"]:
+        return Response('{"errore":"La voce si sta ancora caricando."}', status_code=503, media_type="application/json")
+    testo = " ".join(req.testo.split())[:600]
+    if not testo:
+        return Response(status_code=400)
+
+    def pezzi():
+        with _blocco:  # una frase alla volta sulla GPU
+            if _veloce:
+                for audio, sr, _t in _modello.generate_voice_clone_streaming(text=testo, language=LINGUA, chunk_size=PEZZO_FLUSSO, **_prompt):
+                    if sr != CAMPIONI:
+                        audio = np.interp(np.linspace(0, len(audio), int(len(audio) * CAMPIONI / sr), endpoint=False), np.arange(len(audio)), np.asarray(audio, dtype=np.float32).reshape(-1))
+                    yield _pcm(audio)
+            else:
+                wavs, sr = _modello.generate_voice_clone(text=testo, language=LINGUA, **_prompt)
+                audio = np.asarray(wavs[0], dtype=np.float32)
+                if sr != CAMPIONI:
+                    audio = np.interp(np.linspace(0, len(audio), int(len(audio) * CAMPIONI / sr), endpoint=False), np.arange(len(audio)), audio)
+                yield _pcm(audio)
+
+    return StreamingResponse(pezzi(), media_type="audio/pcm", headers={"x-campioni": str(CAMPIONI)})
 
 
 if __name__ == "__main__":

@@ -377,6 +377,30 @@ class Modello {
     }
   }
 
+  /// Voce a flusso (2/12/2026): l'audio di [testo] arriva a pezzetti (PCM 16 bit
+  /// mono, little-endian) mentre il pod lo genera. Il primo elemento dello stream
+  /// è preceduto dalla frequenza in [onCampioni]. Lancia un errore se la strada
+  /// non c'è (pod o server vecchi): chi chiama torna allora a [parla].
+  Stream<Uint8List> parlaFlusso(String testo, {void Function(int campioni)? onCampioni}) async* {
+    final rq = http.Request('POST', Uri.parse('$serverBase/api/aehtra/voce-flusso'))
+      ..headers.addAll(_intestazioniAutomatiche)
+      ..body = jsonEncode({'testo': testo});
+    final r = await _http.send(rq).timeout(const Duration(seconds: 30));
+    final tipo = r.headers['content-type'] ?? '';
+    if (r.statusCode != 200 || !tipo.contains('audio')) {
+      final corpo = await r.stream.bytesToString();
+      String errore = 'La voce non è disponibile (${r.statusCode}).';
+      try {
+        errore = ((jsonDecode(corpo) as Map<String, dynamic>)['errore'] as String?) ?? errore;
+      } catch (_) {}
+      throw r.statusCode == 404 || r.statusCode == 405 ? '$errore (${r.statusCode})' : errore;
+    }
+    onCampioni?.call(int.tryParse(r.headers['x-campioni'] ?? '') ?? 24000);
+    await for (final pezzo in r.stream) {
+      yield pezzo is Uint8List ? pezzo : Uint8List.fromList(pezzo);
+    }
+  }
+
   /// Chiede ad Aehtra una battuta breve nella voce di [p] (vedi personaggi.dart),
   /// su [situazione] ed eventualmente su [parola]. Non usa la cronologia della
   /// chat principale: è una riga isolata, pensata per i commenti di gioco

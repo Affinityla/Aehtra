@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:aehtra_core/aehtra_core.dart';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter_pcm_sound/flutter_pcm_sound.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
@@ -50,7 +51,7 @@ class Dettatura {
   static bool get ascolta => _stt.isListening;
 
   /// Ascolta una frase: [onTesto] riceve il testo man mano, con finito=true
-  /// quando hai smesso di parlare (2 secondi di pausa), dopo 60 secondi, o se
+  /// quando hai smesso di parlare (circa un secondo di pausa), dopo 60 secondi, o se
   /// il riconoscimento si ferma da solo. «finito» arriva una volta sola.
   static Future<void> avvia(void Function(String testo, bool finito) onTesto) async {
     _ultimo = '';
@@ -68,7 +69,8 @@ class Dettatura {
         },
         localeId: 'it_IT',
         listenFor: const Duration(seconds: 60),
-        pauseFor: const Duration(seconds: 2),
+        // 2/12/2026: da 2 s a 1,1 s di silenzio per capire che hai finito di parlare
+        pauseFor: const Duration(milliseconds: 1100),
         listenOptions: SpeechListenOptions(partialResults: true, cancelOnError: true),
       );
     } catch (_) {
@@ -204,6 +206,7 @@ class Lettore {
   /// Chiede subito al server l'audio delle prossime frasi in coda: il pod le
   /// genera una dopo l'altra mentre la precedente sta suonando.
   void _prepara() {
+    if (!_flussoNo) return; // con la voce a flusso le frasi si chiedono una alla volta, in ordine
     for (final f in _coda.take(2)) {
       f.audio ??= _modello.parla(f.testo);
     }
@@ -227,6 +230,21 @@ class Lettore {
           continue;
         }
         final frase = _coda.removeAt(0);
+        // Voce a flusso (2/12/2026): i pezzi di audio suonano mentre il pod li genera.
+        // Non si aspetta la fine della frase: si passa subito a chiedere la successiva.
+        if (!_flussoNo && frase.audio == null) {
+          try {
+            await _suonaFlusso(frase.testo, giro);
+            continue;
+          } catch (e) {
+            if (giro != _giro) break;
+            // strada che non c'è (pod o server vecchi): da qui in poi si usa il file .wav
+            final t = e.toString();
+            if (t.contains('(404)') || t.contains('(405)')) _flussoNo = true;
+          }
+        }
+        await _aspettaFineSuono(giro);
+        if (giro != _giro) break;
         final audio = await (frase.audio ??= _modello.parla(frase.testo));
         if (giro != _giro) break;
         // mentre questa suona, si preparano già le successive
@@ -248,6 +266,8 @@ class Lettore {
         await Future.any([fine.future, _attendiStop(giro)]);
         await sub.cancel();
       }
+      // finito di chiedere: si aspetta che l'ultimo pezzo a flusso abbia finito di suonare
+      await _aspettaFineSuono(giro);
     } catch (e) {
       if (e is String) {
         errore = e;
@@ -256,10 +276,52 @@ class Lettore {
         errore = 'La voce di Aethra non è disponibile: ${testo.length > 160 ? testo.substring(0, 160) : testo}';
       }
     } finally {
+      if (giro == _giro) await _chiudiFlusso(); // se nel frattempo è partita un'altra lettura, il lettore è suo
       if (giro == _giro) _imposta(false);
       final f = _finito;
       if (f != null && !f.isCompleted) f.complete(errore);
     }
+  }
+
+  // --- Voce a flusso (2/12/2026) ---------------------------------------------
+  bool _flussoNo = false; // true se server o pod non hanno ancora la strada a flusso
+  bool _pcmPronto = false;
+  int _campioni = 24000;
+  DateTime _fineSuono = DateTime.fromMillisecondsSinceEpoch(0); // quando finisce l'audio già dato al lettore
+
+  Future<void> _suonaFlusso(String testo, int giro) async {
+    var resto = Uint8List(0); // un byte avanzato se un pezzo arriva spezzato a metà campione
+    await for (final pezzo in _modello.parlaFlusso(testo, onCampioni: (c) => _campioni = c)) {
+      if (giro != _giro) break;
+      if (!_pcmPronto) {
+        await FlutterPcmSound.setup(sampleRate: _campioni, channelCount: 1, iosAudioCategory: IosAudioCategory.playback);
+        _pcmPronto = true;
+      }
+      final b = resto.isEmpty ? pezzo : Uint8List.fromList([...resto, ...pezzo]);
+      final pari = b.length & ~1;
+      resto = Uint8List.fromList(b.sublist(pari));
+      if (pari == 0) continue;
+      await FlutterPcmSound.feed(PcmArrayInt16(bytes: ByteData.sublistView(Uint8List.fromList(b.sublist(0, pari)))));
+      final durata = Duration(microseconds: (pari ~/ 2) * 1000000 ~/ _campioni);
+      final ora = DateTime.now();
+      _fineSuono = (_fineSuono.isAfter(ora) ? _fineSuono : ora).add(durata);
+    }
+  }
+
+  Future<void> _aspettaFineSuono(int giro) async {
+    final resta = _fineSuono.difference(DateTime.now());
+    if (resta <= Duration.zero || giro != _giro) return;
+    await Future.any([Future<void>.delayed(resta + const Duration(milliseconds: 150)), _attendiStop(giro)]);
+  }
+
+  /// Libera il lettore a flusso: così il microfono può riprendersi l'audio dell'iPhone.
+  Future<void> _chiudiFlusso() async {
+    _fineSuono = DateTime.fromMillisecondsSinceEpoch(0);
+    if (!_pcmPronto) return;
+    _pcmPronto = false;
+    try {
+      await FlutterPcmSound.release();
+    } catch (_) {}
   }
 
   Directory? _cartella;
@@ -291,6 +353,7 @@ class Lettore {
     try {
       await _player.stop();
     } catch (_) {}
+    await _chiudiFlusso();
     _imposta(false);
   }
 

@@ -281,6 +281,29 @@ def voce(req: RichiestaVoce):
         return Response(json.dumps({"errore": "La voce non risponde: " + str(e)[:200]}), status_code=503, media_type="application/json")
 
 
+# 2/12/2026: voce a flusso, i pezzi di audio passano man mano che arrivano (vedi aehtra_voce.py)
+@app.post("/v1/audio/speech/flusso")
+def voce_flusso(req: RichiestaVoce):
+    corpo = json.dumps({"testo": req.input[:600]}).encode("utf-8")
+    rq = urllib.request.Request(VOCE + "/parla_flusso", data=corpo, headers={"content-type": "application/json"}, method="POST")
+    try:
+        r = urllib.request.urlopen(rq, timeout=90)
+    except urllib.error.HTTPError as e:
+        return Response(e.read(), status_code=e.code, media_type="application/json")
+    except Exception as e:
+        return Response(json.dumps({"errore": "La voce non risponde: " + str(e)[:200]}), status_code=503, media_type="application/json")
+
+    def pezzi():
+        with r:
+            while True:
+                b = r.read1(9600)
+                if not b:
+                    break
+                yield b
+
+    return StreamingResponse(pezzi(), media_type="audio/pcm", headers={"x-campioni": r.headers.get("x-campioni", "24000")})
+
+
 @app.get("/voce/riferimento.wav")
 def voce_riferimento_wav():
     try:
