@@ -1,8 +1,6 @@
 name: build-app
+# Dal 2/12/2026 le build partono da Codemagic (codemagic.yaml): qui solo a mano.
 on:
-  push:
-    branches: [main]
-    paths-ignore: ['server/**']
   workflow_dispatch: {}
 permissions:
   contents: write

@@ -1,0 +1,80 @@
+# Build iOS di Aethra su Codemagic (dal 2/12/2026, al posto dei Mac di GitHub,
+# bloccati dal limite di spesa). Produce lo stesso .ipa non firmato della build
+# di GitHub, da installare con Sideloadly. aehtra_core sta in questo stesso
+# repo: non serve nessuna chiave in più.
+workflows:
+  aethra-ios:
+    name: Aethra iOS
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+      cancel_previous_builds: true
+    scripts:
+      - name: Prove del cervello (aehtra_core)
+        working_directory: packages/aehtra_core
+        script: |
+          set -e
+          dart pub get
+          dart analyze
+          dart test
+      - name: Controllo dell'app
+        working_directory: apps/lab
+        script: |
+          set -e
+          flutter pub get
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Progetto iOS
+        working_directory: apps/lab
+        script: |
+          set -e
+          # come su GitHub: dipendenze iOS con CocoaPods (con Swift Package Manager la compilazione senza firma fallisce)
+          flutter config --no-enable-swift-package-manager
+          flutter create --platforms=android,ios --org com.affinityla --project-name aehtra .
+      - name: Nome app, permessi, Firebase e accesso Google
+        working_directory: apps/lab
+        script: |
+          P=ios/Runner/Info.plist
+          /usr/bin/plutil -replace CFBundleDisplayName -string "Aethra" "$P"
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'Aethra usa il microfono solo quando tocchi il tasto per parlarle.'" $P || true
+          /usr/libexec/PlistBuddy -c "Add :NSSpeechRecognitionUsageDescription string 'Aethra trasforma in testo quello che le dici, per risponderti.'" $P || true
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Aethra usa la fotocamera solo quando scatti una foto da mostrarle.'" $P || true
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'Aethra apre la galleria solo per le foto che scegli di mostrarle.'" $P || true
+          sed -i '' "s/^# platform :ios.*/platform :ios, '13.0'/" ios/Podfile 2>/dev/null || true
+          cp firebase/GoogleService-Info.plist ios/Runner/GoogleService-Info.plist
+          REVERSED=$(/usr/libexec/PlistBuddy -c "Print :REVERSED_CLIENT_ID" firebase/GoogleService-Info.plist)
+          CLIENTID=$(/usr/libexec/PlistBuddy -c "Print :CLIENT_ID" firebase/GoogleService-Info.plist)
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" $P
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0 dict" $P
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" $P
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string $REVERSED" $P
+          /usr/libexec/PlistBuddy -c "Add :GIDClientID string $CLIENTID" $P
+      - name: Dipendenze, icona e avvio
+        working_directory: apps/lab
+        script: |
+          set -e
+          flutter config --no-enable-swift-package-manager
+          flutter pub get
+          dart run flutter_launcher_icons
+          dart run flutter_native_splash:create
+      - name: Compila iOS
+        working_directory: apps/lab
+        script: |
+          set -e
+          flutter config --no-enable-swift-package-manager
+          flutter build ios --release --no-codesign
+          V=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+/-/')
+          rm -rf Payload && mkdir -p Payload && cp -R build/ios/iphoneos/Runner.app Payload/
+          test -d Payload/Runner.app
+          zip -qr "Aethra-$V.ipa" Payload
+          test $(stat -f%z "Aethra-$V.ipa") -gt 1000000
+    artifacts:
+      - apps/lab/Aethra-*.ipa
