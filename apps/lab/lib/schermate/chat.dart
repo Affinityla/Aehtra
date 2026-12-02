@@ -1053,11 +1053,8 @@ class _ChatPageState extends State<ChatPage> {
 
   // Pulsanti rapidi solo per l'admin (1/12/2026): mandano un comando già scritto.
   static const _comandiRapidi = <(String, String)>[
-    ('Enigmi oggi', 'Quanti enigmi hai creato oggi, divisi per tema?'),
-    ('Riepilogo', 'Fammi il riepilogo di oggi: enigmi, chat e feedback.'),
+    ('Riepilogo', 'Fammi il riepilogo di oggi: chat e feedback.'),
     ('Da approvare', 'Quanti feedback sono da approvare?'),
-    ('Pausa enigmi', 'Metti in pausa gli enigmi.'),
-    ('Riprendi enigmi', 'Riprendi gli enigmi.'),
     ('Riaddestra', 'Avvia il riaddestramento ora.'),
     ('Comandi', 'Che comandi hai?'),
   ];

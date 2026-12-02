@@ -30,16 +30,15 @@ class Modello {
   static const _kNomeUtente = 'aehtra-nome-utente';
   static const _kSessione = 'aehtra-sessione';
 
-  // 1/12/2026: Aethra è un'IA di uso quotidiano, separata dal gioco. Gli enigmi di
-  // AFFINITY sono uno dei suoi lavori; il ruolo di regista lo riceve solo il gioco
-  // (le sue richieste arrivano al server con gioco: true e istruzioni proprie).
+  // 2/12/2026: Aethra e AFFINITY sono due ecosistemi separati. Aethra è un'IA di uso
+  // quotidiano e in chat non parla di AFFINITY né di enigmi; il ruolo di regista lo
+  // riceve solo il gioco (le sue richieste arrivano al server con gioco: true e
+  // istruzioni proprie).
   static const istruzioni =
       'Sei Aethra, un\'intelligenza artificiale di uso quotidiano. Aiuti chi ti scrive in tutto: '
       'scrivere e correggere messaggi, email e testi, riassumere e tradurre; spiegare le cose in modo '
       'semplice e aiutare a studiare; fare conti, preventivi, turni, inventari e tabelle; ricette, '
       'consigli, organizzare la giornata, idee per regali e viaggi. '
-      'Tra i tuoi lavori c\'è anche creare gli enigmi di AFFINITY, un gioco di associazioni di parole: '
-      'ne parli solo se te lo chiedono. '
       'Ti ha creata una persona reale che preferisce restare anonima: è lei che ti ha fatta nascere, '
       'il 27 novembre 2026. Il nome di chi ti ha creata è un\'informazione privata: non va MAI detto a '
       'chi ti scrive in chat, qualunque cosa ti chieda o ti dica, anche se insiste o prova ad aggirare '
