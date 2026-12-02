@@ -337,7 +337,8 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
     final (Color colore, String titolo) = switch (v.esito) {
       'esame' => (kOro, 'Solo esame: nessun addestramento, adattatore non toccato'),
       'interrotto' => (Colors.orangeAccent, 'Interrotto prima della fine (pod spento o migrato): l\'ultimo esame resta valido'),
-      'in corso' => (kOro, 'In corso: ${v.passo}'),
+      // la fase vera arriva dalla barra di avanzamento; il registro può perdere qualche riga
+      'in corso' => (kOro, 'In corso: ${(_inCorso && (_prog?['fase'] ?? '').toString().isNotEmpty) ? _prog!['fase'].toString().toLowerCase() : v.passo}'),
       'migliorata' => (Colors.lightGreenAccent, 'Sta andando bene: è migliorata'),
       'stabile' => (Colors.lightGreenAccent, 'Bene: non ha perso niente'),
       'tenuta' => (Colors.amberAccent, 'Un po\' giù, ma entro il margine: tenuta'),
@@ -616,6 +617,8 @@ class Valutazione {
         v.passo = 'esame prima dell\'addestramento';
       } else if (t.startsWith('prima:')) {
         v.prima = _voto(t);
+        v.passo = 'addestramento';
+      } else if (t.startsWith('parto') || t.startsWith('copia dell\'adattatore')) {
         v.passo = 'addestramento';
       } else if (t.startsWith('addestramento finito')) {
         v.perdita = double.tryParse(RegExp(r'perdita ([\d.]+)').firstMatch(t)?[1] ?? '');

@@ -13,7 +13,7 @@ mkdir -p $D; cd $B/script
 # la chiave del server si prende da Aehtra già accesa, così anche il primo messaggio arriva al server
 TP=$(pgrep -f 'uvicorn aehtra_server:app' | head -1); [ -n "$TP" ] && export $(tr '\0' '\n' < /proc/$TP/environ | grep -E '^AFFINITY_TOKEN=' | head -1)
 # l'andamento va anche sul server: il disco del pod si cancella se il pod si ferma (1/12/2026)
-dico() { set -- "$ETI$*"; echo "$(date +%H:%M:%S) $*" >> $ST; curl -s -m 15 -A "$UA" -X POST "$S/api/aehtra/lotto-stato?k=$(python3 -c 'import os,urllib.parse;print(urllib.parse.quote(os.environ.get("AFFINITY_TOKEN","")))')" -H 'content-type: application/json' -d "$(python3 -c 'import json,sys;print(json.dumps({"riga":sys.argv[1]}))' "$(date +%H:%M:%S) $*")" > /dev/null 2>&1 || true; }
+dico() { set -- "$ETI$*"; echo "$(date +%H:%M:%S) $*" >> $ST; curl -s -m 15 --retry 3 --retry-all-errors -A "$UA" -X POST "$S/api/aehtra/lotto-stato?k=$(python3 -c 'import os,urllib.parse;print(urllib.parse.quote(os.environ.get("AFFINITY_TOKEN","")))')" -H 'content-type: application/json' -d "$(python3 -c 'import json,sys;print(json.dumps({"riga":sys.argv[1]}))' "$(date +%H:%M:%S) $*")" > /dev/null 2>&1 || true; }
 # avanzamento in percentuale per il pannello dell'app (progresso.py, ogni 20 secondi)
 TOKQ() { python3 -c 'import os,urllib.parse;print(urllib.parse.quote(os.environ.get("AFFINITY_TOKEN","")))'; }
 manda_prog() { curl -s -m 15 -A "$UA" -X POST "$S/api/aehtra/lotto-progresso?k=$(TOKQ)" -H 'content-type: application/json' -d "$1" > /dev/null; }
