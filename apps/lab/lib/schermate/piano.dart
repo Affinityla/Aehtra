@@ -1,6 +1,7 @@
 import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/material.dart';
 import '../tema.dart';
+import 'indietro.dart';
 
 /// «Il tuo piano»: piano attuale, quanto hai usato oggi e il listino dei
 /// piani (vedi PIANI_AEHTRA sul server). I limiti li fa rispettare il server.
@@ -8,7 +9,7 @@ Future<void> apriPiano(BuildContext context, Aehtra aehtra) => showModalBottomSh
       context: context,
       isScrollControlled: true,
       backgroundColor: kCarta,
-      builder: (_) => _Piano(aehtra),
+      builder: (_) => ConIndietro(child: _Piano(aehtra)),
     );
 
 class _Piano extends StatefulWidget {

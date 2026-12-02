@@ -3,6 +3,7 @@ import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../tema.dart';
+import 'indietro.dart';
 
 /// Pannello per accendere o spegnere il pod che ospita Aehtra, senza passare
 /// dal sito di RunPod. Solo per Andrei: serve la chiave admin del sito.
@@ -10,7 +11,7 @@ Future<void> apriPod(BuildContext context, Aehtra aehtra) => showModalBottomShee
       context: context,
       isScrollControlled: true,
       backgroundColor: kCarta,
-      builder: (_) => _Pod(aehtra),
+      builder: (_) => ConIndietro(child: _Pod(aehtra)),
     );
 
 enum _StatoPod { sconosciuto, acceso, spento, transizione }

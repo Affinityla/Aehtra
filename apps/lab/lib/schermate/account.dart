@@ -4,6 +4,7 @@ import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/material.dart';
 import '../servizi/google_account.dart';
 import '../tema.dart';
+import 'indietro.dart';
 
 /// Pannello "chi sei": facoltativo. Se ti registri, Aehtra impara il tuo nome
 /// e lo usa in chat; se non lo fai, resta vaga su chi le sta scrivendo (va
@@ -13,7 +14,7 @@ Future<bool?> apriAccount(BuildContext context, Aehtra aehtra) => showModalBotto
       context: context,
       isScrollControlled: true,
       backgroundColor: kCarta,
-      builder: (_) => _Account(aehtra),
+      builder: (_) => ConIndietro(child: _Account(aehtra)),
     );
 
 class _Account extends StatefulWidget {

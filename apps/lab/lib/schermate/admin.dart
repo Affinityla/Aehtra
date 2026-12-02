@@ -10,6 +10,7 @@ import '../tema.dart';
 import 'personalita.dart';
 import 'file_addestramento.dart';
 import '../servizi/dispositivo.dart';
+import 'indietro.dart';
 
 /// Pannello admin dell'app Aehtra Lab: visibile solo a chi ha la chiave admin
 /// in archivio (arriva da sola accedendo con Google col tuo account, vedi
@@ -20,7 +21,7 @@ Future<void> apriAdmin(BuildContext context, Aehtra aehtra) => showModalBottomSh
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _Admin(aehtra),
+      builder: (_) => ConIndietro(child: _Admin(aehtra)),
     );
 
 class _Admin extends StatefulWidget {

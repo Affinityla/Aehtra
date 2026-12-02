@@ -1,6 +1,7 @@
 import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/material.dart';
 import '../tema.dart';
+import 'indietro.dart';
 
 /// Pannello per collegare l'app al server dove gira il modello di Aehtra (RunPod).
 /// Restituisce true se l'indirizzo è stato salvato.
@@ -8,7 +9,7 @@ Future<bool?> apriCollegamento(BuildContext context, Modello modello) => showMod
       context: context,
       isScrollControlled: true,
       backgroundColor: kCarta,
-      builder: (_) => _Collegamento(modello),
+      builder: (_) => ConIndietro(child: _Collegamento(modello)),
     );
 
 class _Collegamento extends StatefulWidget {
