@@ -19,10 +19,28 @@ class Dettatura {
   static final SpeechToText _stt = SpeechToText();
   static bool? _pronta;
 
+  // Ascolto in corso (2/12/2026): dalla seconda frase in poi, su iPhone, il riconoscimento
+  // a volte finiva (pausa senza risultato finale, oppure errore dopo che la voce di Aethra
+  // aveva usato l'audio) senza mai dire «finito»: il microfono restava rosso e la conversazione
+  // non andava avanti. Ora la fine arriva sempre, anche dallo stato o da un errore.
+  static void Function(String testo, bool finito)? _cb;
+  static String _ultimo = '';
+
+  static void _chiudi() {
+    final cb = _cb;
+    _cb = null;
+    cb?.call(_ultimo, true);
+  }
+
   static Future<bool> prepara() async {
     if (_pronta == true) return true;
     try {
-      _pronta = await _stt.initialize(onError: (_) {}, onStatus: (_) {});
+      _pronta = await _stt.initialize(
+        onError: (_) => _chiudi(),
+        onStatus: (s) {
+          if (s == SpeechToText.doneStatus || s == SpeechToText.notListeningStatus) _chiudi();
+        },
+      );
     } catch (_) {
       _pronta = false;
     }
@@ -32,18 +50,34 @@ class Dettatura {
   static bool get ascolta => _stt.isListening;
 
   /// Ascolta una frase: [onTesto] riceve il testo man mano, con finito=true
-  /// quando hai smesso di parlare (2 secondi di pausa) o dopo 60 secondi.
+  /// quando hai smesso di parlare (2 secondi di pausa), dopo 60 secondi, o se
+  /// il riconoscimento si ferma da solo. «finito» arriva una volta sola.
   static Future<void> avvia(void Function(String testo, bool finito) onTesto) async {
-    await _stt.listen(
-      onResult: (SpeechRecognitionResult r) => onTesto(r.recognizedWords, r.finalResult),
-      localeId: 'it_IT',
-      listenFor: const Duration(seconds: 60),
-      pauseFor: const Duration(seconds: 2),
-      listenOptions: SpeechListenOptions(partialResults: true, cancelOnError: true),
-    );
+    _ultimo = '';
+    _cb = onTesto;
+    try {
+      await _stt.listen(
+        onResult: (SpeechRecognitionResult r) {
+          if (_cb == null) return;
+          _ultimo = r.recognizedWords;
+          if (r.finalResult) {
+            _chiudi();
+          } else {
+            _cb?.call(_ultimo, false);
+          }
+        },
+        localeId: 'it_IT',
+        listenFor: const Duration(seconds: 60),
+        pauseFor: const Duration(seconds: 2),
+        listenOptions: SpeechListenOptions(partialResults: true, cancelOnError: true),
+      );
+    } catch (_) {
+      _chiudi();
+    }
   }
 
   static Future<void> ferma() async {
+    _cb = null; // chi ferma a mano non vuole un «finito» in più
     try {
       await _stt.stop();
     } catch (_) {}

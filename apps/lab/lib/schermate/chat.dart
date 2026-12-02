@@ -450,7 +450,8 @@ class _ChatPageState extends State<ChatPage> {
     if (errore != null) a.modello.voceDisponibile = false;
     // Conversazione a voce: finito di parlare, torna ad ascoltare.
     if (_conversazione && mounted) {
-      await Future<void>.delayed(const Duration(milliseconds: 350));
+      // un attimo in più: l'iPhone deve passare l'audio dall'altoparlante al microfono
+      await Future<void>.delayed(const Duration(milliseconds: 700));
       if (_conversazione && mounted && !_occupata) _ascolta();
     }
   }

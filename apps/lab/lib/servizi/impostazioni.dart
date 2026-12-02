@@ -2,14 +2,16 @@ import 'package:aehtra_core/aehtra_core.dart';
 import 'package:flutter/services.dart';
 
 /// Versione dell'app mostrata nella schermata «Novità».
-const kVersioneApp = '0.18.13';
+const kVersioneApp = '0.18.14';
 
 /// Le novità di questa versione (schermata «Novità», una volta sola per versione).
 /// REGOLA (Andrei, 2/12/2026): solo novità del chatbot, cioè cose che vede chi
 /// usa Aethra. Mai modifiche al pannello amministratore, ai pod, ai costi o
 /// all'addestramento. Ogni versione riparte da una lista nuova: niente novità
 /// delle versioni vecchie. Se la lista è vuota la schermata non compare.
-const kNovita = <String>[];
+const kNovita = <String>[
+  'Conversazione a voce: dopo la prima risposta Aethra torna ad ascoltarti da sola, senza bloccarsi col microfono acceso.',
+];
 
 /// Impostazioni dell'app (non del cervello): tema, testo, vibrazione, tutorial.
 /// Restano salvate sul telefono.
