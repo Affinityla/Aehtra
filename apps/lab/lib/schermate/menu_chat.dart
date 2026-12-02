@@ -255,7 +255,7 @@ Future<void> apriMenuChat(
             voce(Icons.palette_outlined, 'Aspetto', 'aspetto', sotto: 'Tema, dimensione del testo, vibrazioni'),
             voce(Icons.shield_outlined, 'Dati e privacy', 'dati', sotto: 'Cosa resta salvato sul telefono'),
             // la voce resta solo finché le novità di questa versione non sono state viste
-            if (kNovita.isNotEmpty && !imp.novitaViste) voce(Icons.auto_awesome_outlined, 'Novità', 'novita', sotto: 'Versione $kVersioneApp'),
+            if (novitaPer(admin).isNotEmpty && !imp.novitaViste) voce(Icons.auto_awesome_outlined, 'Novità', 'novita', sotto: 'Versione $kVersioneApp'),
             voce(Icons.help_outline, 'Come funziona Aethra', 'tutorial'),
             sezione('Account'),
             voce(Icons.person_outline, nome.isNotEmpty ? 'Account · $nome' : 'Accedi', 'account'),
@@ -298,7 +298,7 @@ Future<void> apriMenuChat(
       aehtra.prova = scelta == 'prova-on';
       cambiato();
     case 'novita':
-      await mostraNovita(context, imp);
+      await mostraNovita(context, imp, admin: admin);
     case 'tutorial':
       await mostraTutorial(context, imp);
     case 'risposte':
@@ -545,7 +545,7 @@ Future<void> mostraTutorial(BuildContext context, Impostazioni imp) async {
 }
 
 /// Schermata «Novità»: cosa è cambiato in questa versione.
-Future<void> mostraNovita(BuildContext context, Impostazioni imp) async {
+Future<void> mostraNovita(BuildContext context, Impostazioni imp, {bool admin = false}) async {
   await showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
@@ -556,14 +556,13 @@ Future<void> mostraNovita(BuildContext context, Impostazioni imp) async {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           Text('Novità della versione $kVersioneApp', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
           const SizedBox(height: 12),
-          for (final n in kNovita)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 5),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('•  ', style: TextStyle(fontSize: 15)),
-                Expanded(child: Text(n, style: const TextStyle(fontSize: 14.5, height: 1.35))),
-              ]),
-            ),
+          for (final n in kNovita) _rigaNovita(n),
+          if (admin && kNovitaAdmin.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            const Text('Solo per te (admin): sistema', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: kOro)),
+            const SizedBox(height: 6),
+            for (final n in kNovitaAdmin) _rigaNovita(n),
+          ],
           const SizedBox(height: 10),
           Align(alignment: Alignment.centerRight, child: FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Ok'))),
         ]),
@@ -572,3 +571,11 @@ Future<void> mostraNovita(BuildContext context, Impostazioni imp) async {
   );
   await imp.segnaNovita();
 }
+
+Widget _rigaNovita(String n) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('•  ', style: TextStyle(fontSize: 15)),
+        Expanded(child: Text(n, style: const TextStyle(fontSize: 14.5, height: 1.35))),
+      ]),
+    );

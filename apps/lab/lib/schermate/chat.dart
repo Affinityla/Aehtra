@@ -171,10 +171,12 @@ class _ChatPageState extends State<ChatPage> {
         await mostraTutorial(context, imp);
       } else if (!imp.novitaViste) {
         // le novità si vedono una volta sola; se non ce ne sono si segnano come viste
-        if (kNovita.isEmpty) {
+        // l'admin vede anche le novità di sistema: la chiave admin sul telefono ce l'ha solo lui
+        final admin = (a.archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty;
+        if (novitaPer(admin).isEmpty) {
           await imp.segnaNovita();
         } else {
-          await mostraNovita(context, imp);
+          await mostraNovita(context, imp, admin: admin);
         }
       }
     });

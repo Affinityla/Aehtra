@@ -107,7 +107,8 @@ class Lettore {
     final out = <String>[];
     if (primaCorta && pezzi.isNotEmpty) {
       final p = pezzi.removeAt(0);
-      final virgola = p.length > 90 ? p.indexOf(RegExp(r'[,;:]\s'), 20) : -1;
+      // 2/12/2026: prima a 90 caratteri; più corto = la sintesi della prima frase finisce prima
+      final virgola = p.length > 50 ? p.indexOf(RegExp(r'[,;:]\s'), 12) : -1;
       if (virgola > 0 && virgola < p.length - 15) {
         out.add(p.substring(0, virgola + 1).trim());
         pezzi.insert(0, p.substring(virgola + 1).trim());
@@ -172,8 +173,15 @@ class Lettore {
     var fine = nuovo.length;
     if (!tutto) {
       final m = RegExp(r'[.!?…]["»”)]?\s').allMatches(nuovo);
-      if (m.isEmpty) return;
-      fine = m.last.end;
+      if (m.isEmpty) {
+        // 2/12/2026: per il primissimo pezzo basta una virgola dopo almeno 25 caratteri:
+        // la voce parte senza aspettare la fine di una frase lunga
+        final v = _consumato == 0 ? RegExp(r'[,;:]\s').allMatches(nuovo).where((x) => x.end >= 25).firstOrNull : null;
+        if (v == null) return;
+        fine = v.end;
+      } else {
+        fine = m.last.end;
+      }
       if (fine < 12 && !nuovo.contains('\n')) return; // evita di partire con "Ok." da solo
     }
     final pezzo = nuovo.substring(0, fine);
