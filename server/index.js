@@ -2,6 +2,7 @@
 // I file in pubblico/ (gli script del pod) li serve Cloudflare prima di arrivare qui.
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { Dati, gruppoDi } from "./dati.js";
+import { aethraWeb } from "./web-login.mjs";
 import { rottaGestionePod, gestionePod } from "./podgestione.js";
 export { Dati };
 
@@ -43,6 +44,8 @@ export class Pod extends WorkerEntrypoint {
 
 export default {
   async fetch(req, env) {
+    const web = await aethraWeb(req, env);
+    if (web) return web;
     const u = new URL(req.url);
     if (u.pathname === "/" || u.pathname === "") {
       return new Response("Aethra · server", { headers: { "content-type": "text/plain; charset=utf-8" } });
