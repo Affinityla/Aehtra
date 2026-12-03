@@ -130,8 +130,10 @@ else [ -s $D/coda.jsonl ] && cat $D/coda.jsonl >> $B/coda_da_verificare.jsonl; :
 dico "esempi: $(wc -l < $D/nuovi.jsonl) verificati + $(wc -l < $D/ripasso.jsonl) di ripasso + $(wc -l < $D/coda.jsonl 2>/dev/null || echo 0) dalla coda (totale $(wc -l < $D/dati.jsonl))"
 python3 -c "import json;t=json.load(open('$D/tempi.json'));t['stima_addestramento']=$(wc -l < $D/dati.jsonl)*${EPOCHE:-2}/2.7+120;json.dump(t,open('$D/tempi.json','w'))"
 # tiene sveglio il pod (si spegne dopo un'ora senza chat)
+# 3/12/2026: SVEGLIA=0 su Thunder: qui non c'è nessun pod RunPod da tenere sveglio (e non va acceso)
+if [ "${SVEGLIA:-1}" = "0" ]; then sleep infinity & SVEGLIA=$!; else
 ( while true; do curl -s -m 60 -A "$UA" -X POST "$S/api/aehtra/chat" -H 'content-type: application/json' -d '{"messages":[{"role":"user","content":"ciao"}],"max_tokens":3}' > /dev/null; sleep 900; done ) &
-SVEGLIA=$!
+SVEGLIA=$!; fi
 # se l'esame è cambiato (domande aggiunte o tolte), il «prima» si rifà
 MD=$( (cat $D/prova.jsonl; echo "esame-a-gruppi-v1") | md5sum | cut -c1-32)  # 3/12/2026: col modo nuovo d'esame il «prima» si rifà una volta; [ "$(cat $D/esito_prima.md5 2>/dev/null)" = "$MD" ] || rm -f $D/esito_prima.json
 fase esame_prima
