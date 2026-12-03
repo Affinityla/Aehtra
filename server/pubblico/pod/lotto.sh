@@ -139,6 +139,10 @@ MD=$( (cat $D/prova.jsonl; echo "esame-a-gruppi-v1") | md5sum | cut -c1-32)  # 3
 fase esame_prima
 if [ -f $D/esito_prima.json ]; then dico "prima: $(python3 -c "import json;e=json.load(open('$D/esito_prima.json'));print(f\"{e.get('somma',0)} su {e.get('su',0)} | quotidiano {e.get('quotidiano',0)} su {e.get('quotidiano_su',0)}\")") (dall'esame precedente)"
 else VALUTA_PROG=$D/valuta_prog python3 aehtra_valuta.py $D/prova.jsonl $D/esito_prima.json >> $D/log.txt 2>&1; dico "prima: $(tail -1 $D/log.txt)"; fi; echo $MD > $D/esito_prima.md5
+# 3/12/2026 (visto su Thunder): se l'esame «prima» dà zero su tutto, Aethra non ha risposto davvero
+# (errore del server): non si addestra, altrimenti qualunque risultato «dopo» verrebbe tenuto e salvato.
+ZERO=$(python3 -c "import json;e=json.load(open('$D/esito_prima.json'));print(1 if e.get('somma',0)+e.get('quotidiano',0)+e.get('genera',0)==0 else 0)" 2>/dev/null || echo 1)
+if [ "$ZERO" = "1" ]; then rm -f $D/esito_prima.json $D/esito_prima.md5; dico "ERRORE: l'esame prima ha dato zero su tutto (Aethra non risponde bene): non addestro. Guarda $B/server.log"; kill $SVEGLIA 2>/dev/null; fine_prog "Errore"; exit 1; fi
 PID=$(pgrep -f 'uvicorn aehtra_server:app' | head -1)
 if [ -n "$PID" ]; then tr '\0' '\n' < /proc/$PID/environ | grep -E '^(MODELLO|ADATTATORE|AFFINITY_TOKEN|MODELLO_HF|HF_[A-Z_]*)=' > $D/envs; fi
 ENVS=$(tr '\n' ' ' < $D/envs)
