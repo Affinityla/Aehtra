@@ -1,8 +1,8 @@
 "use strict";
 const $ = id => document.getElementById(id);
-let history = [], clientId, busy = false;
+let history = [], busy = false;
 function stato(text) { $("status").textContent = text; }
-function blocca(v) { busy = v; for (const id of ["submit","reset","logout"]) $(id).disabled = v; }
+function blocca(v) { busy = v; for (const id of ["submit","reset","logout","login-button"]) $(id).disabled = v; }
 async function post(path, body) {
   const r = await fetch(path, { method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify(body) });
   const d = await r.json().catch(() => ({}));
@@ -23,18 +23,19 @@ function render() {
 }
 function modo(logged) {
   $("login").hidden = logged; $("chat").hidden = !logged;
-  if (logged) { $("prompt").focus(); return; }
-  if (!window.google?.accounts?.id || !clientId) { stato("Accesso Google non disponibile. Ricarica la pagina."); return; }
-  $("google").replaceChildren();
-  google.accounts.id.initialize({ client_id: clientId, ux_mode: "popup", callback: async ({credential}) => {
-    if (busy) return;
-    blocca(true); stato("Accesso in corso…");
-    try { await post("/web/accedi", {credential}); stato(""); modo(true); }
-    catch (e) { stato(e.message); }
-    finally { blocca(false); }
-  }});
-  google.accounts.id.renderButton($("google"), { theme:"outline", size:"large", text:"continue_with", locale:"it" });
+  if (logged) $("prompt").focus(); else $("username").focus();
 }
+$("login-form").addEventListener("submit", async e => {
+  e.preventDefault();
+  if (busy) return;
+  blocca(true); stato("Accesso in corso…");
+  try {
+    await post("/web/accedi", {nome: $("username").value.trim(), password: $("password").value});
+    stato(""); modo(true);
+  } catch (e) { stato(e.message); }
+  finally { $("password").value = ""; blocca(false); }
+});
+
 $("send").addEventListener("submit", async e => {
   e.preventDefault(); if (busy) return;
   const content = $("prompt").value.trim();
@@ -58,6 +59,6 @@ $("logout").addEventListener("click", async () => {
   try {
     const r = await fetch("/web/config", { cache: "no-store" });
     if(!r.ok) throw Error();
-    const d = await r.json(); clientId = d.clientId; modo(d.sessione === true);
+    const d = await r.json(); modo(d.sessione === true);
   } catch { stato("Accesso web non disponibile. Ricarica la pagina."); }
 })();
