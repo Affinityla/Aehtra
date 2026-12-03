@@ -529,13 +529,26 @@ def enigmi_stato():
     return {**stato, "richieste": _strade["enigmi"], "attese_per_chat": _strade["enigmi_attese"]}
 
 
+def _sistema_in_testa(msgs):
+    """3/12/2026 (visto su Thunder): il template di Qwen3.5 più recente rifiuta un messaggio di sistema che
+    non sta all'inizio («System message must be at the beginning»). Tutti i messaggi di sistema si uniscono
+    in uno solo, in testa; se non ce n'è nessuno si mette quello predefinito."""
+    sis = [m for m in msgs if m.get("role") == "system"]
+    altri = [m for m in msgs if m.get("role") != "system"]
+    if not sis:
+        return [{"role": "system", "content": SYSTEM_PROMPT}] + altri
+    if len(sis) == 1 and msgs[0].get("role") == "system":
+        return msgs
+    testo = "\n\n".join(_solo_testo(m.get("content")) for m in sis if _solo_testo(m.get("content")))
+    return [{"role": "system", "content": testo}] + altri
+
+
 def _rispondi(req: RichiestaChat, adattatore=None):
     if not _stato["pronto"]:
         msg = "Il modello si sta ancora caricando, riprova tra poco." if not _stato["errore"] else ("Modello non disponibile: " + _stato["errore"])
         return {"choices": [{"message": {"role": "assistant", "content": msg}}]}
     msgs = [m.dict() for m in req.messages]
-    if not msgs or msgs[0]["role"] != "system":
-        msgs = [{"role": "system", "content": SYSTEM_PROMPT}] + msgs
+    msgs = _sistema_in_testa(msgs)
     if _stato.get("motore") == "vllm":
         return _chat_vllm([{"role": m["role"], "content": _solo_testo(m["content"])} for m in msgs], req)
     tok, model = _stato["tok"], _stato["model"]
@@ -589,8 +602,7 @@ class RichiestaLotto(BaseModel):
 
 
 def _ids_prompt(tok, msgs):
-    if not msgs or msgs[0]["role"] != "system":
-        msgs = [{"role": "system", "content": SYSTEM_PROMPT}] + msgs
+    msgs = _sistema_in_testa(msgs)
     if MULTIMODALE:
         msgs = [{"role": m["role"], "content": _parti(m["content"])} for m in msgs]
     else:

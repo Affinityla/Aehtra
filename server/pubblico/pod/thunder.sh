@@ -60,6 +60,8 @@ for i in $(seq 1 180); do
 done
 curl -s -m 5 127.0.0.1:8000/salute | grep -q '"pronto":true' || { echo "Aethra non si accende: guarda $B/server.log"; exit 1; }
 echo "Aethra pronta."
+# l'esame «prima» si rifà sempre con il server appena acceso
+rm -f $B/lotto/esito_prima.* $B/lotto_affinity/esito_prima.*
 # 8. addestramento con i file caricati e approvati nell'app. Gira da solo anche se chiudi la finestra.
 echo "Parto con l'addestramento ($BERSAGLIO). L'andamento lo vedi anche nell'app."
 nohup env BERSAGLIO=$BERSAGLIO PEZZO=caricati SVEGLIA=0 AFFINITY_TOKEN="$AFFINITY_TOKEN" bash lotto.sh > $B/lotto_thunder.log 2>&1 &
