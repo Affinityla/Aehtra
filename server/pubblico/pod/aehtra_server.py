@@ -580,6 +580,51 @@ def _rispondi(req: RichiestaChat, adattatore=None):
     }
 
 
+# 3/12/2026: esami più veloci. Più domande insieme in una sola generazione (riempimento a sinistra, risposta
+# greedy). Lo usa solo aehtra_valuta.py, che prima controlla che le risposte siano uguali a quelle una per volta.
+class RichiestaLotto(BaseModel):
+    richieste: list
+    max_tokens: int = 40
+    adattatore: str = ""
+
+
+def _ids_prompt(tok, msgs):
+    if not msgs or msgs[0]["role"] != "system":
+        msgs = [{"role": "system", "content": SYSTEM_PROMPT}] + msgs
+    if MULTIMODALE:
+        msgs = [{"role": m["role"], "content": _parti(m["content"])} for m in msgs]
+    else:
+        msgs = [{"role": m["role"], "content": _solo_testo(m["content"])} for m in msgs]
+    try:
+        enc = tok.apply_chat_template(msgs, tokenize=True, add_generation_prompt=True, enable_thinking=False, return_tensors="pt", return_dict=True)
+    except TypeError:
+        enc = tok.apply_chat_template(msgs, tokenize=True, add_generation_prompt=True, return_tensors="pt", return_dict=True)
+    if not hasattr(enc, "items"):
+        enc = tok(enc, return_tensors="pt")
+    return enc["input_ids"][0].tolist()
+
+
+@app.post("/v1/chat/lotto")
+def chat_lotto(req: RichiestaLotto):
+    if not _stato["pronto"] or _stato.get("motore") == "vllm":
+        return Response(status_code=409, content='{"errore":"non disponibile"}', media_type="application/json")
+    tok, model = _stato["tok"], _stato["model"]
+    testo = getattr(tok, "tokenizer", tok)
+    pad = testo.pad_token_id if testo.pad_token_id is not None else testo.eos_token_id
+    righe = [_ids_prompt(tok, [dict(m) for m in r.get("messages", [])]) for r in req.richieste]
+    lung = max(len(r) for r in righe)
+    x = torch.tensor([[pad] * (lung - len(r)) + r for r in righe], device=model.device)
+    m = torch.tensor([[0] * (lung - len(r)) + [1] * len(r) for r in righe], device=model.device)
+    parametri = dict(max_new_tokens=min(int(req.max_tokens or 40), 1000), do_sample=False,
+                     eos_token_id=_fine_turno(tok) or None, pad_token_id=pad)
+    if req.adattatore and req.adattatore in (_stato.get("adattatori") or []):
+        parametri["adapter_names"] = [req.adattatore] * len(righe)
+    with _turno_enigmi, torch.no_grad():
+        out = model.generate(input_ids=x, attention_mask=m, **parametri)
+    risposte = [_taglia_turni_finti(testo.decode(o[lung:], skip_special_tokens=True).strip()) for o in out]
+    return {"risposte": risposte}
+
+
 # «Addestra adesso» dal pannello admin dell'app (1/12/2026): il server AFFINITY chiama qui con la
 # chiave admin; si scarica lotto.sh aggiornato e si addestrano i file approvati (PEZZO=caricati).
 # Il lotto gira in una sessione sua, così sopravvive al riavvio di questo server durante l'addestramento.
@@ -595,8 +640,8 @@ def lotto_avvia(request: Request):
     s = os.environ.get("AFFINITY_URL", "https://aehtra.giveme1m.it")
     cmd = (f"cd /workspace/aehtra/script && curl -fsSL {s}/pod/lotto.sh -o lotto_app.sh && "
            # prima la chat (Aethra), poi gli enigmi (AFFINITY): ognuno solo se ha file approvati
-           "PEZZO=caricati EPOCHE=2 BERSAGLIO=aethra bash lotto_app.sh > /workspace/lotto_app.log 2>&1; "
-           "PEZZO=caricati EPOCHE=2 BERSAGLIO=affinity bash lotto_app.sh > /workspace/lotto_app_affinity.log 2>&1")
+           "PEZZO=caricati EPOCHE=1 BERSAGLIO=aethra bash lotto_app.sh > /workspace/lotto_app.log 2>&1; "
+           "PEZZO=caricati EPOCHE=1 BERSAGLIO=affinity bash lotto_app.sh > /workspace/lotto_app_affinity.log 2>&1")
     subprocess.Popen(["bash", "-c", cmd], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return {"ok": True}
 

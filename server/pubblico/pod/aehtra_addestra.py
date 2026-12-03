@@ -73,11 +73,49 @@ if PROVA:
 
 proc = _ClasseProcessore.from_pretrained(MODELLO)
 tok = getattr(proc, "tokenizer", proc)  # il tokenizer vero, non il processore di immagini
-bnb = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.bfloat16,
-                         bnb_4bit_use_double_quant=True)
-base = _ClasseModello.from_pretrained(MODELLO, quantization_config=bnb, torch_dtype=torch.bfloat16, device_map="cuda")
-# GC=0 su GPU grandi (80 GB): niente gradient checkpointing, ~30% più veloce, stesso risultato (1/12/2026)
-base = prepare_model_for_kbit_training(base, use_gradient_checkpointing=os.environ.get("GC", "1") != "0")
+DEVICE = os.environ.get("DEVICE", "cuda")
+GC = os.environ.get("GC", "1") != "0"
+# 3/12/2026, modo veloce: su GPU grandi il modello intero (bf16) invece che compresso a 4 bit, ed esempi a
+# gruppi invece che uno per volta. VELOCE=0 rimette esattamente il modo di prima.
+VELOCE = os.environ.get("VELOCE", "1") != "0"
+QUANT = os.environ.get("QUANT", "auto")  # auto | 4bit | bf16
+if QUANT == "auto":
+    libera = torch.cuda.mem_get_info()[0] / 2**30 if DEVICE == "cuda" and torch.cuda.is_available() else 0
+    QUANT = "bf16" if VELOCE and libera >= float(os.environ.get("BF16_GB", "40")) else "4bit"
+    print(f"Memoria GPU libera: {libera:.0f} GB -> modello {'intero (bf16)' if QUANT == 'bf16' else 'a 4 bit'}", flush=True)
+
+
+def _attiva_checkpointing(m):
+    m.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+    m.enable_input_require_grads()
+    m.config.use_cache = False
+
+
+def _carica_4bit():
+    bnb = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.bfloat16,
+                             bnb_4bit_use_double_quant=True)
+    b = _ClasseModello.from_pretrained(MODELLO, quantization_config=bnb, torch_dtype=torch.bfloat16, device_map=DEVICE)
+    # GC=0 su GPU grandi (80 GB): niente gradient checkpointing, ~30% più veloce, stesso risultato (1/12/2026)
+    return prepare_model_for_kbit_training(b, use_gradient_checkpointing=GC)
+
+
+base = None
+if QUANT == "bf16":
+    try:
+        base = _ClasseModello.from_pretrained(MODELLO, torch_dtype=torch.bfloat16, device_map=DEVICE)
+        base.config.use_cache = False
+        for p_ in base.parameters():
+            p_.requires_grad_(False)
+        if GC:
+            _attiva_checkpointing(base)
+    except Exception as e:  # di solito memoria insufficiente
+        print("Modello intero non caricato (" + str(e)[:120] + "): torno a 4 bit", flush=True)
+        base = None
+        torch.cuda.empty_cache()
+        QUANT = "4bit"
+if base is None:
+    base = _carica_4bit()
+gc_attivo = [GC]
 
 if os.path.exists(ADATTATORE + "/adapter_config.json"):
     model = PeftModel.from_pretrained(base, ADATTATORE, is_trainable=True)
@@ -112,8 +150,8 @@ def testo_chat(msgs, genera):
         return tok.apply_chat_template(msgs, **kw)
 
 
-inizio = time.time()
-somma, conta, fatti = 0.0, 0, 0
+# esempi pronti (token) nell'ordine mescolato; quelli impossibili si saltano come prima
+pronti = []
 for i, es in enumerate(dati):
     msgs = [{"role": m["role"], "content": m["content"]} for m in es["messages"]]
     if msgs[-1]["role"] != "assistant":
@@ -128,24 +166,95 @@ for i, es in enumerate(dati):
     if len(ids) > MAX_TOKEN:  # si taglia l'inizio della domanda, mai la risposta
         taglio = len(ids) - MAX_TOKEN
         ids, ids_p = ids[taglio:], ids_p[taglio:]
-    etichette = [-100] * len(ids_p) + ids[len(ids_p):]
-    x = torch.tensor([ids], device="cuda")
-    y = torch.tensor([etichette], device="cuda")
-    loss = model(input_ids=x, labels=y).loss
-    (loss / ACCUMULO).backward()
-    somma += loss.item(); conta += 1
-    if (i + 1) % ACCUMULO == 0 or i == len(dati) - 1:
-        for g in opt.param_groups:
-            g["lr"] = lr_al(fatti)
+    pronti.append((i, ids, [-100] * len(ids_p) + ids[len(ids_p):]))
+
+# gruppi: a finestre di 64 esempi (l'ordine mescolato resta), dentro la finestra per lunghezza simile,
+# così il riempimento è poco. Budget = token per gruppo (righe x la più lunga).
+BUDGET = [int(os.environ.get("BATCH_TOKEN", "16384" if GC else "4096"))]
+MAX_GRUPPO = int(os.environ.get("MAX_GRUPPO", "8")) if VELOCE else 1
+
+
+def fai_gruppi(lista):
+    out = []
+    for k in range(0, len(lista), 64):
+        fin = sorted(lista[k:k + 64], key=lambda e: len(e[1]))
+        g = []
+        for e in fin:
+            lung = max([len(x[1]) for x in g] + [len(e[1])])
+            if g and (len(g) >= MAX_GRUPPO or lung * (len(g) + 1) > BUDGET[0]):
+                out.append(g); g = []
+            g.append(e)
+        if g:
+            out.append(g)
+    return out
+
+
+def gruppi_mescolati(lista):
+    out = []
+    for k in range(0, len(lista), 64):
+        pezzo = fai_gruppi(lista[k:k + 64])
+        random.shuffle(pezzo)
+        out += pezzo
+    return out
+
+
+PAD = tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id
+
+
+def passo_gruppo(g):
+    lung = max(len(e[1]) for e in g)
+    x = torch.tensor([e[1] + [PAD] * (lung - len(e[1])) for e in g], device=DEVICE)
+    y = torch.tensor([e[2] + [-100] * (lung - len(e[2])) for e in g], device=DEVICE)
+    m = torch.tensor([[1] * len(e[1]) + [0] * (lung - len(e[1])) for e in g], device=DEVICE)
+    loss = model(input_ids=x, attention_mask=m, labels=y).loss
+    # ogni esempio pesa come nel modo di prima (ACCUMULO esempi per aggiornamento)
+    (loss * len(g) / ACCUMULO).backward()
+    return loss.item()
+
+
+inizio = time.time()
+somma, conta, fatti = 0.0, 0, 0
+visti, da_ultimo, stampa_prossima, salva_prossimo = 0, 0, 50, 1000
+coda = gruppi_mescolati(pronti)
+while coda:
+    g = coda.pop(0)
+    try:
+        l = passo_gruppo(g)
+    except torch.cuda.OutOfMemoryError:
+        # memoria finita: si butta il pezzo di aggiornamento in corso e si riprova più piano
+        opt.zero_grad(set_to_none=True); da_ultimo = 0
+        torch.cuda.empty_cache()
+        if len(g) > 1:
+            BUDGET[0] = max(1024, BUDGET[0] // 2)
+            print(f"memoria piena con {len(g)} esempi insieme: gruppi più piccoli (budget {BUDGET[0]} token)", flush=True)
+            coda = [[e] for e in g] + coda
+            continue
+        if not gc_attivo[0]:
+            _attiva_checkpointing(base); gc_attivo[0] = True
+            print("memoria piena con un esempio solo: accendo il checkpointing", flush=True)
+            coda = [g] + coda
+            continue
+        raise
+    somma += l * len(g); conta += len(g)
+    visti += len(g); da_ultimo += len(g)
+    fine = not coda
+    if da_ultimo >= ACCUMULO or fine:
+        for gr in opt.param_groups:
+            gr["lr"] = lr_al(min(fatti, aggiornamenti - 1))
         torch.nn.utils.clip_grad_norm_(parametri, 1.0)
-        opt.step(); opt.zero_grad(); fatti += 1
-    if (i + 1) % 50 == 0 or i == len(dati) - 1:
+        opt.step(); opt.zero_grad(); fatti += 1; da_ultimo = 0
+    # avanzamento nel formato che legge progresso.py: «passo a/b ... restano r min»
+    if visti >= stampa_prossima or fine:
         trascorso = time.time() - inizio
-        resta = trascorso / (i + 1) * (len(dati) - i - 1)
-        print(f"passo {i + 1}/{len(dati)} perdita {somma / conta:.3f} trascorsi {trascorso / 60:.1f} min, restano {resta / 60:.1f} min", flush=True)
+        resta = trascorso / max(1, visti) * (len(pronti) - visti)
+        print(f"passo {visti}/{len(pronti)} perdita {somma / max(1, conta):.3f} trascorsi {trascorso / 60:.1f} min, restano {resta / 60:.1f} min", flush=True)
         somma, conta = 0.0, 0
-    if not PROVA and (i + 1) % 1000 == 0:
+        while stampa_prossima <= visti:
+            stampa_prossima += 50
+    if not PROVA and visti >= salva_prossimo:
         model.save_pretrained(ADATTATORE + ".parziale")
+        while salva_prossimo <= visti:
+            salva_prossimo += 1000
 
 if PROVA:
     print("Prova riuscita: nessun adattatore salvato.", flush=True)

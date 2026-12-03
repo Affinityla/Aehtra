@@ -133,7 +133,7 @@ python3 -c "import json;t=json.load(open('$D/tempi.json'));t['stima_addestrament
 ( while true; do curl -s -m 60 -A "$UA" -X POST "$S/api/aehtra/chat" -H 'content-type: application/json' -d '{"messages":[{"role":"user","content":"ciao"}],"max_tokens":3}' > /dev/null; sleep 900; done ) &
 SVEGLIA=$!
 # se l'esame è cambiato (domande aggiunte o tolte), il «prima» si rifà
-MD=$(md5sum < $D/prova.jsonl | cut -c1-32); [ "$(cat $D/esito_prima.md5 2>/dev/null)" = "$MD" ] || rm -f $D/esito_prima.json
+MD=$( (cat $D/prova.jsonl; echo "esame-a-gruppi-v1") | md5sum | cut -c1-32)  # 3/12/2026: col modo nuovo d'esame il «prima» si rifà una volta; [ "$(cat $D/esito_prima.md5 2>/dev/null)" = "$MD" ] || rm -f $D/esito_prima.json
 fase esame_prima
 if [ -f $D/esito_prima.json ]; then dico "prima: $(python3 -c "import json;e=json.load(open('$D/esito_prima.json'));print(f\"{e.get('somma',0)} su {e.get('su',0)} | quotidiano {e.get('quotidiano',0)} su {e.get('quotidiano_su',0)}\")") (dall'esame precedente)"
 else VALUTA_PROG=$D/valuta_prog python3 aehtra_valuta.py $D/prova.jsonl $D/esito_prima.json >> $D/log.txt 2>&1; dico "prima: $(tail -1 $D/log.txt)"; fi; echo $MD > $D/esito_prima.md5
@@ -167,10 +167,20 @@ if [ "${MEM:-0}" -ge 60000 ] && [ "${LUNGO:-0}" -gt 6000 ]; then dico "GPU da ${
 elif [ "${MEM:-0}" -ge 60000 ]; then export GC=0; dico "GPU da ${MEM} MB: Aehtra resta accesa"
 elif [ "${MEM:-0}" -ge 40000 ]; then dico "GPU da ${MEM} MB: Aehtra resta accesa (addestramento con checkpointing)"
 else pkill -f 'uvicorn aehtra_server:app'; sleep 8; dico "Aehtra spenta per addestrare"; fi
-[ -f $D/prova8_ok ] || PROVA=8 python3 aehtra_addestra.py >> $D/log.txt 2>&1 || { dico "ERRORE nella prova a 8 passi: $(tail -3 $D/log.txt | tr '\n' ' ' | cut -c1-300)"; cat $D/coda.jsonl >> $Q 2>/dev/null; rm -f $D/coda.jsonl; riavvia; dico "Aehtra riaccesa senza modifiche"; kill $SVEGLIA; exit 1; }
+# 3/12/2026: modo veloce (modello intero + esempi a gruppi); se la prova a 8 passi non riesce si torna al modo di prima
+if [ ! -f $D/prova8_veloce_ok ] && [ "${VELOCE:-1}" != "0" ]; then
+  PROVA=8 python3 aehtra_addestra.py >> $D/log.txt 2>&1 && touch $D/prova8_veloce_ok || { export VELOCE=0; dico "modo veloce non riuscito nella prova: addestro nel modo di prima"; }
+fi
+[ "${VELOCE:-1}" != "0" ] || [ -f $D/prova8_ok ] || PROVA=8 python3 aehtra_addestra.py >> $D/log.txt 2>&1 || { dico "ERRORE nella prova a 8 passi: $(tail -3 $D/log.txt | tr '\n' ' ' | cut -c1-300)"; cat $D/coda.jsonl >> $Q 2>/dev/null; rm -f $D/coda.jsonl; riavvia; dico "Aehtra riaccesa senza modifiche"; kill $SVEGLIA; exit 1; }
 touch $D/prova8_ok; dico "parto${PEZZO:+ con $PEZZO}"; fase addestramento
 python3 aehtra_addestra.py >> $D/log.txt 2>&1
-if [ $? -ne 0 ] || [ ! -f $A/adapter_config.json ]; then dico "ERRORE in addestramento: $(tail -3 $D/log.txt | tr '\n' ' ' | cut -c1-300)"; cat $D/coda.jsonl >> $Q 2>/dev/null; rm -f $D/coda.jsonl; riavvia; dico "Aehtra riaccesa senza modifiche"; kill $SVEGLIA; exit 1; fi
+ESITO=$?
+# 3/12/2026: se il modo veloce si rompe a metà, si rifà una volta nel modo di prima (partendo dall'adattatore di prima)
+if { [ $ESITO -ne 0 ] || [ ! -f $A/adapter_config.json ]; } && [ "${VELOCE:-1}" != "0" ]; then
+  dico "modo veloce interrotto: $(tail -2 $D/log.txt | tr '\n' ' ' | cut -c1-200) - rifaccio nel modo di prima"; rimetti; export VELOCE=0
+  python3 aehtra_addestra.py >> $D/log.txt 2>&1; ESITO=$?
+fi
+if [ $ESITO -ne 0 ] || [ ! -f $A/adapter_config.json ]; then dico "ERRORE in addestramento: $(tail -3 $D/log.txt | tr '\n' ' ' | cut -c1-300)"; cat $D/coda.jsonl >> $Q 2>/dev/null; rm -f $D/coda.jsonl; riavvia; dico "Aehtra riaccesa senza modifiche"; kill $SVEGLIA; exit 1; fi
 dico "addestramento finito: $(grep passo $D/log.txt | tail -1)"
 fase riavvio
 if riavvia; then

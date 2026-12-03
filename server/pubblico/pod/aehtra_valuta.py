@@ -37,25 +37,71 @@ def avanza():
         try: open(PROG, "w").write(f"{_fatte[0]} {len(tutte_righe)}")
         except OSError: pass
 if PROG: open(PROG, "w").write(f"0 {len(tutte_righe)}")
-for r in quot:
-    avanza()
+# 3/12/2026: domande a gruppi di 8 (una sola generazione), se il pod lo sa fare e se le prime risposte
+# sono uguali a quelle fatte una per volta; altrimenti tutto come prima. ESAME_GRUPPI=0 lo spegne.
+GRUPPO = int(os.environ.get("ESAME_GRUPPI", "8"))
+_gruppi_ok = [None]
+
+
+def chiedi_lotto(lista_msgs, max_tokens):
+    corpo = json.dumps({"richieste": [{"messages": m} for m in lista_msgs], "max_tokens": max_tokens,
+                        "adattatore": "affinity" if os.environ.get("VALUTA_STRADA") == "/enigmi/completions" else ""}).encode()
+    rq = urllib.request.Request("http://127.0.0.1:8000/v1/chat/lotto", data=corpo, headers={"content-type": "application/json"})
+    r = json.loads(urllib.request.urlopen(rq, timeout=900).read())["risposte"]
+    if len(r) != len(lista_msgs):
+        raise ValueError("risposte in numero sbagliato")
+    return r
+
+
+def risposte(lista, max_tokens):
+    """Risposte (temperatura 0) per ogni riga, nell'ordine; chiama avanza() per ognuna."""
+    out = []
+    def una(r):
+        try:
+            return chiedi(r["messages"], max_tokens, 0.0)
+        except Exception as e:
+            return "ERRORE " + str(e)[:80]
+    k = 0
+    if GRUPPO > 1 and _gruppi_ok[0] is None and len(lista) >= 4:
+        prova = lista[:4]
+        try:
+            insieme = chiedi_lotto([r["messages"] for r in prova], max_tokens)
+            singole = [una(r) for r in prova]
+            uguali = sum(norm(a) == norm(b) for a, b in zip(insieme, singole))
+            _gruppi_ok[0] = uguali >= 3
+            print(f"esame a gruppi: {uguali} risposte su 4 uguali a quelle singole -> {'acceso' if _gruppi_ok[0] else 'spento'}", flush=True)
+        except Exception as e:
+            _gruppi_ok[0] = False
+            singole = [una(r) for r in prova]
+            print("esame a gruppi non disponibile:", str(e)[:120], flush=True)
+        for t in singole:
+            avanza(); out.append(t)
+        k = 4
+    while k < len(lista):
+        if _gruppi_ok[0]:
+            pezzo = lista[k:k + GRUPPO]
+            try:
+                ts = chiedi_lotto([r["messages"] for r in pezzo], max_tokens)
+            except Exception as e:
+                print("gruppo non riuscito, lo rifaccio una per volta:", str(e)[:120], flush=True)
+                ts = [una(r) for r in pezzo]
+            for t in ts:
+                avanza(); out.append(t)
+            k += len(pezzo)
+        else:
+            avanza(); out.append(una(lista[k])); k += 1
+    return out
+
+
+for r, t in zip(quot, risposte(quot, 400)):
     a = r.get("area", "altro"); q_tot[a] = q_tot.get(a, 0) + 1
-    try:
-        t = chiedi(r["messages"], 400, 0.0)
-    except Exception as e:
-        t = "ERRORE " + str(e)[:80]
     tn = norm(t)
     ok = all(any(norm(x) and norm(x) in tn for x in gruppo) for gruppo in r["tutte"]) and not any(norm(x) in tn for x in r.get("nessuna", []))
     if ok: q_giuste[a] = q_giuste.get(a, 0) + 1
     else: q_sbagli.append([a, r["messages"][-1]["content"][:80], t[:160]])
 giuste, totale, json_ok, sbagli = {}, {}, 0, []
-for r in righe:
-    avanza()
+for r, t in zip(righe, risposte(righe, 40)):
     l = r["lingua"]; totale[l] = totale.get(l, 0) + 1
-    try:
-        t = chiedi(r["messages"])
-    except Exception as e:
-        t = "ERRORE " + str(e)[:80]
     m = re.search(r'"parola"\s*:\s*"([^"]*)"', t)
     json_ok += bool(m)
     risposta = m.group(1) if m else t
