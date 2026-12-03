@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Aethra · Chat</title><link rel="stylesheet" href="/aethra-web/chat.css"><script defer src="https://accounts.google.com/gsi/client"></script><script defer src="/aethra-web/chat.js"></script></head>
-<body><main><header><p class="brand">AETHRA</p><h1>Parla con Aethra</h1><p>Accedi con Google per usare la chat. Il pannello amministratore resta nell’app.</p></header>
-<section id="login"><div id="google"></div></section>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Aethra · Chat</title><link rel="stylesheet" href="/aethra-web/chat.css"><script defer src="/aethra-web/chat.js"></script></head>
+<body><main><header><p class="brand">AETHRA</p><h1>Parla con Aethra</h1><p>Accedi con il tuo account Aethra per usare la chat.</p></header>
+<section id="login"><form id="login-form"><label for="username">Nome utente</label><input id="username" autocomplete="username" required maxlength="24"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required maxlength="200"><button id="login-button" type="submit">Accedi</button></form></section>
 <section id="chat" hidden><div class="bar"><button id="reset" type="button">Nuova conversazione</button><button id="logout" type="button">Esci</button></div><div id="transcript" role="log" aria-live="polite" aria-label="Conversazione"></div>
 <form id="send"><label for="prompt">Messaggio</label><textarea id="prompt" rows="3" maxlength="2500" required></textarea><button type="submit" id="submit">Invia</button></form></section>
 <p id="status" role="status" aria-live="polite"></p><noscript>Attiva JavaScript per accedere.</noscript></main></body></html>
