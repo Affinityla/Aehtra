@@ -1,4 +1,4 @@
-/// Dove Aehtra salva i suoi dati (chiave → valore).
+/// Dove Surrexi salva i suoi dati (chiave → valore).
 ///
 /// Il cervello non sa se sotto c'è il telefono, un file o un test:
 /// l'app gli passa l'archivio giusto.

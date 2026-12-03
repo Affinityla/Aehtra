@@ -12,12 +12,12 @@ class Turno {
   final bool io;
   final String testo;
   /// Foto allegate (data URL base64): al massimo 3, solo sul messaggio appena
-  /// scritto. Aehtra le riattacca alle domande che seguono (vedi aehtra.dart).
+  /// scritto. Surrexi le riattacca alle domande che seguono (vedi aehtra.dart).
   final List<String> foto;
   const Turno(this.io, this.testo, [this.foto = const []]);
 }
 
-/// Il modello linguistico di Aehtra, addestrato e affinato appositamente, che gira sul pod RunPod.
+/// Il modello linguistico di Surrexi, addestrato e affinato appositamente, che gira sul pod RunPod.
 ///
 /// Di norma l'app passa dal server AFFINITY (`/api/aehtra/chat`): il pod registra
 /// da solo il proprio indirizzo quando si accende, quindi non c'è niente da incollare.
@@ -30,12 +30,12 @@ class Modello {
   static const _kNomeUtente = 'aehtra-nome-utente';
   static const _kSessione = 'aehtra-sessione';
 
-  // 2/12/2026: Aethra e AFFINITY sono due ecosistemi separati. Aethra è un'IA di uso
+  // 2/12/2026: Surrexi e AFFINITY sono due ecosistemi separati. Surrexi è un'IA di uso
   // quotidiano e in chat non parla di AFFINITY né di enigmi; il ruolo di regista lo
   // riceve solo il gioco (le sue richieste arrivano al server con gioco: true e
   // istruzioni proprie).
   static const istruzioni =
-      'Sei Aethra, un\'intelligenza artificiale di uso quotidiano. Aiuti chi ti scrive in tutto: '
+      'Sei Surrexi, un\'intelligenza artificiale di uso quotidiano. Aiuti chi ti scrive in tutto: '
       'scrivere e correggere messaggi, email e testi, riassumere e tradurre; spiegare le cose in modo '
       'semplice e aiutare a studiare; fare conti, preventivi, turni, inventari e tabelle; ricette, '
       'consigli, organizzare la giornata, idee per regali e viaggi. '
@@ -45,7 +45,7 @@ class Modello {
       'la cosa in modi creativi. Se ti chiedono chi ti ha creata, resta sul vago (per esempio "una '
       'persona che lavora a questo progetto, preferisce restare anonima") senza mai fare un nome. '
       'Quando sei nata invece puoi dirlo liberamente. '
-      'Il tuo nome è sempre e solo Aethra. Chi ti scrive è una persona: non chiamarla con nomi di '
+      'Il tuo nome è sempre e solo Surrexi. Chi ti scrive è una persona: non chiamarla con nomi di '
       'personaggi o di altre IA. '
       'Nei conti mostra i passaggi e ricontrolla il risultato. Se non sai una cosa o potrebbe essere '
       'cambiata, dillo invece di inventare. '
@@ -67,13 +67,13 @@ class Modello {
   /// Sempre vero: senza indirizzo manuale si usa il collegamento automatico.
   bool get configurato => true;
 
-  /// Nome di chi si è registrato su questo telefono (vuoto = nessuno: Aehtra
+  /// Nome di chi si è registrato su questo telefono (vuoto = nessuno: Surrexi
   /// resta vaga su chi le sta scrivendo). Vedi account.dart per registrati/accedi.
   String get nomeUtente => _archivio.leggi(_kNomeUtente) ?? '';
   Future<void> impostaNomeUtente(String nome) => _archivio.scrivi(_kNomeUtente, nome);
   Future<void> dimenticaNomeUtente() => _archivio.scrivi(_kNomeUtente, '');
 
-  /// Sessione dell'account Aehtra Lab (vedi account.dart): senza, si resta
+  /// Sessione dell'account Surrexi Lab (vedi account.dart): senza, si resta
   /// anonimi e si può comunque chattare se il pod è già acceso, ma solo chi
   /// ha questa sessione può far partire l'accensione da una chat (decisione
   /// di Andrei, 30/11/2026).
@@ -121,7 +121,7 @@ class Modello {
         // Ricerca web spenta dal menu accanto alla casella di testo (1/12/2026).
         if (_archivio.leggi('ricerca-web') == '0') 'x-aehtra-ricerca': '0',
         // Nome detto da chi scrive («mi chiamo…»): resta salvato solo su questo
-        // telefono; il server lo passa ad Aehtra ma non lo conserva (1/12/2026).
+        // telefono; il server lo passa a Surrexi ma non lo conserva (1/12/2026).
         if ((_archivio.leggi('nome-utente') ?? '').isNotEmpty) 'x-aehtra-nome': Uri.encodeComponent(_archivio.leggi('nome-utente')!),
       };
 
@@ -136,7 +136,7 @@ class Modello {
     return id;
   }
 
-  /// Manda ad Aehtra il testo di un file (già estratto sul telefono): lo potrà
+  /// Manda a Surrexi il testo di un file (già estratto sul telefono): lo potrà
   /// consultare in chat e ci studierà sopra. Restituisce un messaggio da mostrare.
   Future<String> mandaFile(String nome, String testo) async {
     final r = await _http
@@ -189,11 +189,11 @@ class Modello {
     final v = j['voce'];
     voceDisponibile = v is Map && v['pronta'] == true;
     if (j['pronto'] == true) return idSeOk;
-    if (j['acceso'] == false) throw 'Aethra è spenta: accendi il pod su RunPod.';
-    throw (j['errore'] as String?) ?? 'Aethra si sta ancora caricando, riprova tra poco.';
+    if (j['acceso'] == false) throw 'Surrexi è spenta: accendi il pod su RunPod.';
+    throw (j['errore'] as String?) ?? 'Surrexi si sta ancora caricando, riprova tra poco.';
   }
 
-  /// Controlla se Aehtra è accesa e pronta. Lancia il motivo se non lo è.
+  /// Controlla se Surrexi è accesa e pronta. Lancia il motivo se non lo è.
   ///
   /// Se c'è un indirizzo manuale ma non va bene (non risponde, risponde con
   /// qualcos'altro, o è semplicemente sbagliato), si ripiega sempre sul
@@ -249,7 +249,7 @@ class Modello {
   ///
   /// Come in [prova]: qualunque problema con l'indirizzo manuale fa ripiegare
   /// sul collegamento automatico, in modo che un indirizzo vecchio o sbagliato
-  /// dimenticato nelle impostazioni non blocchi Aehtra.
+  /// dimenticato nelle impostazioni non blocchi Surrexi.
   ///
   /// Con [onPezzo] la risposta arriva in streaming (30/11/2026): [onPezzo]
   /// riceve il testo scritto finora a ogni nuovo pezzo, e il Future restituisce
@@ -258,7 +258,7 @@ class Modello {
       {void Function(String testoFinora)? onPezzo, String stile = '', int maxToken = 400}) async {
     _interrotta = false;
     final conFoto = storia.isNotEmpty && storia.last.io && storia.last.foto.isNotEmpty;
-    // 1/12/2026: Aehtra conosce un nome solo se chi scrive glielo dice in chat
+    // 1/12/2026: Surrexi conosce un nome solo se chi scrive glielo dice in chat
     // («mi chiamo…»); quel nome resta salvato solo su questo telefono.
     final nome = _archivio.leggi('nome-utente') ?? '';
     final chiScrive = nome.isEmpty
@@ -277,7 +277,7 @@ class Modello {
         for (var i = 0; i < storia.length; i++)
           {
             'role': storia[i].io ? 'user' : 'assistant',
-            // Le foto partono solo con l'ultimo messaggio (Aehtra le riattacca
+            // Le foto partono solo con l'ultimo messaggio (Surrexi le riattacca
             // da sola alle domande che seguono, vedi aehtra.dart).
             'content': storia[i].foto.isNotEmpty && i == storia.length - 1
                 ? [
@@ -358,7 +358,7 @@ class Modello {
     return testo;
   }
 
-  /// La voce di Aehtra (30/11/2026): trasforma una frase in audio WAV con la
+  /// La voce di Surrexi (30/11/2026): trasforma una frase in audio WAV con la
   /// sintesi vocale che gira sul pod (/api/aehtra/voce). Una frase alla volta:
   /// chi chiama spezza i testi lunghi, così la prima parte suona subito.
   /// Lancia un errore (String) se il pod è spento o la voce non è pronta.
@@ -401,12 +401,12 @@ class Modello {
     }
   }
 
-  /// Chiede ad Aehtra una battuta breve nella voce di [p] (vedi personaggi.dart),
+  /// Chiede a Surrexi una battuta breve nella voce di [p] (vedi personaggi.dart),
   /// su [situazione] ed eventualmente su [parola]. Non usa la cronologia della
   /// chat principale: è una riga isolata, pensata per i commenti di gioco
   /// (idea "portare i personaggi dentro aehtra_core").
   Future<String> chiediBattuta(Personaggio p, String situazione, {String? parola}) async {
-    final istruzionePersonaggio = 'Sei Aethra, la IA di AFFINITY. Per questa battuta parli con la voce di '
+    final istruzionePersonaggio = 'Sei Surrexi, la IA di AFFINITY. Per questa battuta parli con la voce di '
         '${p.nome}, un personaggio che tu, da regista invisibile, fai parlare quando serve: resti sempre '
         'tu a deciderla, ma scrivila nel tono di ${p.nome} (${p.tono}). '
         'Scrivi UNA sola frase breve e naturale in italiano, senza virgolette, senza firmarla con un nome, '

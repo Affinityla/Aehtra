@@ -4,7 +4,7 @@ import 'package:aehtra_core/aehtra_core.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 /// Client ID web del progetto Firebase "AFFINITY" (affinity-b564f), dedicato
-/// all'app Aehtra Lab: serve a "serverClientId" perché Google rilasci un
+/// all'app Surrexi Lab: serve a "serverClientId" perché Google rilasci un
 /// id-token verificabile dal nostro server (vedi /api/aehtra/account-google),
 /// indipendentemente dal sistema di account del gioco.
 const _kGoogleWebClientId =

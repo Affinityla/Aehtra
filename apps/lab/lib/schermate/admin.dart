@@ -13,7 +13,7 @@ import '../servizi/dispositivo.dart';
 import 'indietro.dart';
 import '../servizi/senza_chiavi.dart';
 
-/// Pannello admin dell'app Aehtra Lab: visibile solo a chi ha la chiave admin
+/// Pannello admin dell'app Surrexi Lab: visibile solo a chi ha la chiave admin
 /// in archivio (arriva da sola accedendo con Google col tuo account, vedi
 /// schermate/account.dart). Diviso in schede (Pod, Addestramento, Sicurezza,
 /// Utenti) invece di un unico elenco lunghissimo, perché con tutte le voci
@@ -151,11 +151,11 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     }
   }
 
-  /// Gli ultimi feedback ricevuti da Aehtra in chat (conferme e correzioni
+  /// Gli ultimi feedback ricevuti da Surrexi in chat (conferme e correzioni
   /// di chi le scrive, e scambi salvati per il suo addestramento): stesso
   /// flusso /api/fb/eventi usato anche dal gioco per i suoi enigmi, ma qui
   /// teniamo solo gli eventi di tipo "chat"/"conferma"/"correzione", cioè
-  /// quelli che riguardano Aehtra stessa.
+  /// quelli che riguardano Surrexi stessa.
   /// Elenco dei pod dell'account RunPod (nome, stato, GPU, VRAM, RAM): i
   /// disponibili arrivano già per primi dal server.
   Future<void> _caricaPod() async {
@@ -210,7 +210,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     setState(() => _daApprovare = (j['eventi'] as List?) ?? const []);
   }
 
-  /// File e foto mandati ad Aehtra (da tutti gli utenti), con il tasto Elimina.
+  /// File e foto mandati a Surrexi (da tutti gli utenti), con il tasto Elimina.
   Future<void> _caricaFile() async {
     final j = await _getAdmin('/api/aehtra/file-elenco');
     if (!mounted) return;
@@ -222,7 +222,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Eliminare?'),
-        content: Text('«${f['nome']}» sparisce dalla memoria di Aethra. Non si può annullare.'),
+        content: Text('«${f['nome']}» sparisce dalla memoria di Surrexi. Non si può annullare.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Elimina')),
@@ -280,7 +280,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(e['tipo'] == 'ricerca' ? 'Ricerca web 🔎' : (conferma ? 'Confermato 👍' : 'Corretto 👎'), style: const TextStyle(fontSize: 11, color: kOro)),
         Text('Domanda: ${e['domanda']}', style: const TextStyle(fontSize: 12)),
-        Text('Aethra ha risposto: ${e['risposta']}', style: const TextStyle(fontSize: 12)),
+        Text('Surrexi ha risposto: ${e['risposta']}', style: const TextStyle(fontSize: 12)),
         if (giusta.isNotEmpty) Text('Risposta giusta: $giusta', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
         for (final f in ((e['fonti'] as List?) ?? const []).whereType<Map>())
           Text('Fonte: ${f['titolo'] ?? ''}', style: TextStyle(fontSize: 11, color: _cTesto.withOpacity(0.6))),
@@ -355,13 +355,13 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     if (!mounted) return;
     if (ok) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Fatto: Aethra se ne accorgerà entro 10 minuti, al prossimo giro del pod.')),
+        const SnackBar(content: Text('Fatto: Surrexi se ne accorgerà entro 10 minuti, al prossimo giro del pod.')),
       );
     }
   }
 
   /// Imposta o toglie il messaggio di manutenzione: mentre è impostato, chi
-  /// scrive ad Aehtra in chat vede questo messaggio invece dell'errore
+  /// scrive a Surrexi in chat vede questo messaggio invece dell'errore
   /// secco, e il pod non viene svegliato automaticamente.
   Future<void> _salvaManutenzione(String messaggio) async {
     if (await _postAdmin('/api/aehtra/manutenzione', {'messaggio': messaggio})) await _carica();
@@ -381,7 +381,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
             style: const TextStyle(color: Colors.white),
             decoration: const InputDecoration(
               labelText: 'Testo (vuoto = funzionamento normale)',
-              hintText: 'Es: Aethra sta facendo manutenzione, torna tra poco!',
+              hintText: 'Es: Surrexi sta facendo manutenzione, torna tra poco!',
             ),
           ),
         ]),
@@ -477,7 +477,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         content: Text(
           forza
               ? 'È in corso un addestramento: riavviando adesso si interrompe a metà e va rifatto.'
-              : 'Il pod si riavvia senza spegnersi: Aethra resta offline per qualche minuto. '
+              : 'Il pod si riavvia senza spegnersi: Surrexi resta offline per qualche minuto. '
                   'Se in quel momento sta addestrando, l\'addestramento si interrompe. '
                   'È un riavvio, non un reset: il disco del pod (/workspace) resta com\'è, '
                   'e adattatori e file dell\'app sono comunque al sicuro sul server.',
@@ -506,7 +506,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         j = {'errore': 'Il server risponde con errore ${r.statusCode}.'};
       }
       if (r.statusCode == 200 && j['ok'] == true) {
-        messaggio = 'Riavvio in corso: Aethra torna tra qualche minuto.';
+        messaggio = 'Riavvio in corso: Surrexi torna tra qualche minuto.';
       } else {
         daForzare = j['addestramento'] == true;
         messaggio = (j['errore'] as String?) ?? 'Non riuscito (errore ${r.statusCode}).';
@@ -652,7 +652,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   /// Messaggio broadcast agli utenti (idea "messaggio broadcast agli
   /// utenti"): manda una notifica push a tutti i telefoni registrati.
   Future<void> _dialogoBroadcast() async {
-    final titolo = TextEditingController(text: 'Aethra');
+    final titolo = TextEditingController(text: 'Surrexi');
     final messaggio = TextEditingController();
     final risultato = await showDialog<bool>(
       context: context,
@@ -669,7 +669,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
             controller: messaggio,
             maxLines: 3,
             style: const TextStyle(color: Colors.white),
-            decoration: const InputDecoration(labelText: 'Messaggio', hintText: 'Es: Aethra ha imparato qualcosa di nuovo!'),
+            decoration: const InputDecoration(labelText: 'Messaggio', hintText: 'Es: Surrexi ha imparato qualcosa di nuovo!'),
           ),
         ]),
         actions: [
@@ -741,7 +741,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     if (await _postAdmin('/api/aehtra/sondaggio', {'azione': 'chiudi'})) await _carica();
   }
 
-  /// Scheda del singolo utente: quante volte ha scritto ad Aehtra e quante
+  /// Scheda del singolo utente: quante volte ha scritto a Surrexi e quante
   /// conferme/correzioni ha mandato. Funziona solo per chi ha scritto dopo
   /// che l'app ha iniziato a marcare gli eventi col nome di chi è loggato:
   /// i feedback più vecchi restano anonimi anche se l'account esiste.
@@ -808,7 +808,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 3),
                   child: Text(
-                    '${t['io'] == true ? "Tu" : "Aethra"}: ${t['testo']}',
+                    '${t['io'] == true ? "Tu" : "Surrexi"}: ${t['testo']}',
                     style: TextStyle(color: t['io'] == true ? Colors.white70 : Colors.lightBlueAccent, fontSize: 13),
                   ),
                 ),
@@ -819,7 +819,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Text('Aethra: ${e['risposta'] ?? ''}', style: const TextStyle(color: Colors.lightBlueAccent, fontSize: 13)),
+                child: Text('Surrexi: ${e['risposta'] ?? ''}', style: const TextStyle(color: Colors.lightBlueAccent, fontSize: 13)),
               ),
             ]),
           ),
@@ -830,7 +830,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   }
 
   /// Etichetta un feedback con un tag libero (idea "tag/categoria sui
-  /// feedback"), per capire col tempo dove Aehtra sbaglia di più.
+  /// feedback"), per capire col tempo dove Surrexi sbaglia di più.
   Future<void> _dialogoTagFeedback(Map e) async {
     final id = e['id'];
     if (id == null) return;
@@ -889,7 +889,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     final costi = d['costi'] as Map<String, dynamic>?;
     final account = (d['account'] as List?) ?? const [];
     final testo = StringBuffer()
-      ..writeln('Pannello admin Aethra — ${_data(DateTime.now().millisecondsSinceEpoch)}')
+      ..writeln('Pannello admin Surrexi — ${_data(DateTime.now().millisecondsSinceEpoch)}')
       ..writeln('Pod: ${macchina?['stato'] ?? '—'} · ultimo uso in chat: ${_data(pod?['ultimoUsoChat'])}')
       ..writeln(
           'Addestramento: ${addestramento?['riaddestramenti'] ?? 0} riaddestramenti (ultimo ${_data(addestramento?['riaddestramentoData'])}), ${addestramento?['correzioniNonIncorporate'] ?? 0} correzioni non ancora incorporate')
@@ -1196,7 +1196,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
 
   /// Una riga della lista «I tuoi pod»: pallino verde se acceso, rosso se
   /// spento; GPU, VRAM e RAM sotto il nome.
-  /// Tocca un pod per sceglierlo: da quel momento Aethra usa lui (le prossime accensioni partono da lui).
+  /// Tocca un pod per sceglierlo: da quel momento Surrexi usa lui (le prossime accensioni partono da lui).
   /// POST admin che restituisce anche la risposta del server (stato e JSON).
   Future<(int, Map<String, dynamic>)> _postAdminJson(String percorso, Map<String, dynamic> corpo) async {
     final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
@@ -1223,7 +1223,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
 
   /// Comprare un pod nuovo (2/12/2026): sceglie la GPU tra quelle libere ora su RunPod.
   /// Il nuovo pod copia le impostazioni di quello in uso (immagine, porte, variabili)
-  /// e parte con l'avvio automatico di Aethra.
+  /// e parte con l'avvio automatico di Surrexi.
   Future<void> _compraPod() async {
     final elenco = _podElenco ?? const <Map<String, dynamic>>[];
     final modello = elenco.firstWhere((p) => p['inUso'] == true, orElse: () => elenco.isNotEmpty ? elenco.first : const <String, dynamic>{});
@@ -1293,7 +1293,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         content: Text(
           '${scelta['nome']} (${scelta['vramGb'] ?? '?'} GB).\n\n'
           'Parte acceso e costa $prezzo da subito, finché non lo spegni. '
-          'Al primo avvio scarica il modello e l\'adattatore: Aethra è pronta lì dopo 10-20 minuti.',
+          'Al primo avvio scarica il modello e l\'adattatore: Surrexi è pronta lì dopo 10-20 minuti.',
           style: const TextStyle(color: Colors.white70, fontSize: 13),
         ),
         actions: [
@@ -1317,7 +1317,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   /// perché insieme al pod sparisce il suo disco.
   Future<void> _eliminaPod(Map<String, dynamic> p) async {
     if (p['inUso'] == true) {
-      _avviso('È il pod che Aethra usa adesso: scegline un altro prima di eliminarlo.');
+      _avviso('È il pod che Surrexi usa adesso: scegline un altro prima di eliminarlo.');
       return;
     }
     if (p['acceso'] == true) {
@@ -1335,7 +1335,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
           content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(
               '«$nome» sparisce da RunPod insieme al suo disco (/workspace): log, copie e modello scaricato lì. '
-              'L\'adattatore di Aethra resta salvato sul server. Non si può annullare.\n\nScrivi il nome del pod per confermare:',
+              'L\'adattatore di Surrexi resta salvato sul server. Non si può annullare.\n\nScrivi il nome del pod per confermare:',
               style: const TextStyle(color: Colors.white70, fontSize: 13),
             ),
             // 2/12/2026: i nomi sono lunghi; si copia con un tocco e si incolla nel campo
@@ -1444,7 +1444,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         backgroundColor: kCarta,
         title: const Text('Usare questo pod?', style: TextStyle(color: kOro)),
         content: Text(
-          '«${p['nome']}» diventa il pod di Aethra: alle prossime accensioni parte per primo. '
+          '«${p['nome']}» diventa il pod di Surrexi: alle prossime accensioni parte per primo. '
           'Un pod già acceso non viene spento.',
           style: const TextStyle(color: Colors.white70, fontSize: 13),
         ),
@@ -1557,7 +1557,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       if (quando != null) accesoDa = DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(quando.toInt()));
     }
     return ListView(children: [
-      // ── 1. Stato di Aethra adesso ──
+      // ── 1. Stato di Surrexi adesso ──
       _titolo('Stato adesso', extra: _pallino(_coloreStato(macchina?['stato'] as String?))),
       _riga('Macchina', (macchina?['stato'] as String?) ?? '—'),
       if (macchina?['nome'] != null) _riga('Pod in uso', '${macchina!['nome']}'),
@@ -1617,7 +1617,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         if (_filtraPod(elenco).isEmpty)
           Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text('Nessun pod con questi filtri.', style: TextStyle(color: _cTesto60, fontSize: 13))),
         for (final p in _filtraPod(elenco)) _podRiga(p),
-        Text('Il pod in uso resta in cima. Tocca un pod per usarlo per Aethra: «Accendi» parte da quello. '
+        Text('Il pod in uso resta in cima. Tocca un pod per usarlo per Surrexi: «Accendi» parte da quello. '
             'Il cestino elimina un pod spento che non è in uso.',
             style: TextStyle(color: _cTesto38, fontSize: 11)),
       ],
@@ -1674,7 +1674,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         Padding(
           padding: const EdgeInsets.only(bottom: 6),
           child: Text(
-            'Tariffa non ancora letta: si aggiorna da sola appena il pod di Aethra è acceso.',
+            'Tariffa non ancora letta: si aggiorna da sola appena il pod di Surrexi è acceso.',
             style: TextStyle(color: _cTesto60, fontSize: 12),
           ),
         ),
@@ -1728,14 +1728,14 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     ]);
   }
 
-  /// Personalità di Aethra (era nella scheda Pod). Gli enigmi dal 2/12/2026 si gestiscono
-  /// dall'app di AFFINITY: l'ecosistema di Aethra non ne parla più.
+  /// Personalità di Surrexi (era nella scheda Pod). Gli enigmi dal 2/12/2026 si gestiscono
+  /// dall'app di AFFINITY: l'ecosistema di Surrexi non ne parla più.
   List<Widget> _sezioneAethra() => [
-        _titolo('Aethra'),
+        _titolo('Surrexi'),
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.face_retouching_natural, color: kOro),
-          title: Text('Carattere e voce di Aethra', style: TextStyle(color: _cTesto, fontSize: 14)),
+          title: Text('Carattere e voce di Surrexi', style: TextStyle(color: _cTesto, fontSize: 14)),
           subtitle: Text('Come risponde e come suona', style: TextStyle(color: _cTesto60, fontSize: 12)),
           trailing: Icon(Icons.chevron_right, color: _cTesto38),
           onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PersonalitaPage(aehtra: widget.aehtra))),
@@ -1776,7 +1776,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         const Text('Nessuna correzione o conferma in attesa.', style: TextStyle(fontSize: 12))
       else
         for (final e in _daApprovare.whereType<Map>()) _daApprovareRiga(e),
-      _titolo('File e foto mandati ad Aethra (${_file.length})'),
+      _titolo('File e foto mandati a Surrexi (${_file.length})'),
       if (_file.isEmpty)
         const Text('Nessun file o foto.', style: TextStyle(fontSize: 12))
       else
@@ -2068,7 +2068,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
             ]),
           ),
         ),
-      _titolo('Feedback ricevuti da Aethra'),
+      _titolo('Feedback ricevuti da Surrexi'),
       if (_feedback.isEmpty)
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),

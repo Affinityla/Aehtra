@@ -8,7 +8,7 @@ import 'servizi/notifiche.dart';
 import 'tema.dart';
 import 'servizi/senza_chiavi.dart';
 
-/// Impostata da ChatPage appena Aehtra è pronta (vedi avviaAehtra()): finché
+/// Impostata da ChatPage appena Surrexi è pronta (vedi avviaAehtra()): finché
 /// resta null, un errore capitato prima dell'avvio va semplicemente perso,
 /// che va bene perché sono rari e questo è solo un elenco per farsi un'idea,
 /// non un log completo.
@@ -50,7 +50,7 @@ class AehtraApp extends StatelessWidget {
   const AehtraApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'Aethra',
+        title: 'Surrexi',
         debugShowCheckedModeBanner: false,
         theme: temaAehtra,
         home: const ChatPage(),

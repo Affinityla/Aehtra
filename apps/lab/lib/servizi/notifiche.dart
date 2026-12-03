@@ -3,7 +3,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
-/// Registra questo telefono per le notifiche push di Aehtra (accensione e
+/// Registra questo telefono per le notifiche push di Surrexi (accensione e
 /// spegnimento del pod). Se qualcosa va storto (niente Firebase, permesso
 /// negato, rete assente) l'app continua comunque a funzionare: la chat non
 /// dipende da questo.

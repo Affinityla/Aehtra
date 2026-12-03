@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Colori e tema di Aehtra, in un solo posto.
+/// Colori e tema di Surrexi, in un solo posto.
 const kSfondo = Color(0xFF121216);
 const kCarta = Color(0xFF1B1B22);
 const kBarra = Color(0xFF23232C);

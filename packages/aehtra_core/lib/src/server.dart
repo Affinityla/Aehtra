@@ -3,7 +3,7 @@ import 'package:http/http.dart' as http;
 
 /// Parla con il server di AFFINITY su Cloudflare (oggi solo i contenuti scaricabili).
 class Server {
-  // 1/12/2026: server proprio di Aethra (Worker «aehtra»), che inoltra al gioco ciò che vive ancora là.
+  // 1/12/2026: server proprio di Surrexi (Worker «aehtra»), che inoltra al gioco ciò che vive ancora là.
   static const baseDefault = 'https://aehtra.giveme1m.it';
 
   final String base;

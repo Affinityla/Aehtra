@@ -1,7 +1,7 @@
 name: aehtra
-description: Aethra — IA di uso quotidiano (e autrice degli enigmi di AFFINITY).
+description: Surrexi — IA di uso quotidiano (e autrice degli enigmi di AFFINITY).
 publish_to: none
-version: 0.18.27+56
+version: 0.18.28+57
 environment:
   sdk: ">=3.0.0 <4.0.0"
 dependencies:
@@ -45,8 +45,8 @@ flutter_launcher_icons:
   image_path: assets/grafica/icona.png
   remove_alpha_ios: true
 flutter_native_splash:
-  color: "#0D1020"
-  background_image: assets/grafica/avvio.jpg
+  color: "#302A26"
+  image: assets/grafica/surrexi_avvio.png
   android_12:
-    color: "#0D1020"
-    image: assets/grafica/icona.png
+    color: "#302A26"
+    image: assets/grafica/surrexi_avvio.png

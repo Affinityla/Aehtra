@@ -23,7 +23,7 @@ import 'menu_chat.dart';
 import 'piano.dart';
 import 'pod.dart';
 
-/// La chat con Aehtra. Mostra soltanto: a decidere come rispondere è Aehtra.
+/// La chat con Surrexi. Mostra soltanto: a decidere come rispondere è Surrexi.
 class ChatPage extends StatefulWidget {
   const ChatPage({super.key});
   @override
@@ -50,7 +50,7 @@ class _ChatPageState extends State<ChatPage> {
   String? _statoModello;
   // Conversazione in corso, salvata sul telefono dopo ogni risposta.
   Conversazione? _conv;
-  // Voce (30/11/2026): Aehtra legge le risposte ad alta voce; col microfono
+  // Voce (30/11/2026): Surrexi legge le risposte ad alta voce; col microfono
   // le si parla. L'interruttore resta salvato sul telefono.
   Lettore? _lettore;
   FlutterTts? _tts;
@@ -64,7 +64,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _chiaro = diGiorno();
   Timer? _orologio;
   Tinte get _t => Tinte(_chiaro);
-  // Aethra si sta accendendo: si controlla ogni 10 secondi finché è pronta.
+  // Surrexi si sta accendendo: si controlla ogni 10 secondi finché è pronta.
   bool _risveglio = false;
   DateTime? _risveglioDa;
   Timer? _timerRisveglio;
@@ -279,7 +279,7 @@ class _ChatPageState extends State<ChatPage> {
     _avviso('Segnata come giusta 👍');
   }
 
-  /// Scrivi tu la risposta giusta: Aethra la impara alla prossima accensione.
+  /// Scrivi tu la risposta giusta: Surrexi la impara alla prossima accensione.
   Future<void> _correggi(Msg x) async {
     final a = _aehtra;
     if (a == null || x.domanda == null) return;
@@ -396,7 +396,7 @@ class _ChatPageState extends State<ChatPage> {
       _azioniAperte = null;
       _msgs.add(Msg(true, domanda, foto: foto));
       _msgs.add(Msg(false,
-          foto.isNotEmpty ? 'Aethra sta guardando la foto…' : (riguarda ? 'Aethra riguarda la foto…' : 'Aethra sta pensando…'),
+          foto.isNotEmpty ? 'Surrexi sta guardando la foto…' : (riguarda ? 'Surrexi riguarda la foto…' : 'Surrexi sta pensando…'),
           pensa: true));
     });
     // La tastiera resta aperta se lo era: si può scrivere subito il messaggio dopo.
@@ -406,7 +406,7 @@ class _ChatPageState extends State<ChatPage> {
     // conversazione a voce in corso.
     final parla = (_voceAttiva || _conversazione) && a.modello.voceDisponibile;
     if (parla) await _lettore?.inizia();
-    // Streaming: la bolla si riempie mentre Aehtra scrive, e la voce legge
+    // Streaming: la bolla si riempie mentre Surrexi scrive, e la voce legge
     // ogni frase appena è conclusa.
     final r = await a.rispondi(domanda,
         foto: [for (final f in foto) 'data:image/jpeg;base64,${base64Encode(f)}'],
@@ -435,7 +435,7 @@ class _ChatPageState extends State<ChatPage> {
     });
     _giu();
     _salvaConversazione();
-    // Aethra si sta accendendo: si aspetta e si avvisa quando è pronta.
+    // Surrexi si sta accendendo: si aspetta e si avvisa quando è pronta.
     final m = (r.motivo ?? '').toLowerCase();
     if (r.fonte != Fonte.modello && (m.contains('accendendo') || m.contains('caricando'))) {
       _avviaRisveglio(domanda);
@@ -485,7 +485,7 @@ class _ChatPageState extends State<ChatPage> {
       if (!_admin) return; // che fosse spenta lo sa solo l'admin
       _vibra('media');
       final q = _domandaInSospeso;
-      _avviso('Aethra è sveglia e pronta.',
+      _avviso('Surrexi è sveglia e pronta.',
           azione: q == null ? null : SnackBarAction(label: 'Rifai la domanda', onPressed: () => _invia(q)));
     });
   }
@@ -505,7 +505,7 @@ class _ChatPageState extends State<ChatPage> {
     setState(() {
       _msgs.remove(x);
       _occupata = true;
-      _msgs.add(Msg(false, 'Aethra ci riprova…', pensa: true));
+      _msgs.add(Msg(false, 'Surrexi ci riprova…', pensa: true));
     });
     _giu();
     final r = await a.rigenera(x.domanda!, onPezzo: (f) => _onPezzo(f, false));
@@ -592,7 +592,7 @@ class _ChatPageState extends State<ChatPage> {
       if (errore == null) return;
       a.modello.voceDisponibile = false;
     }
-    // Senza la voce di Aethra (pod spento): la voce del telefono.
+    // Senza la voce di Surrexi (pod spento): la voce del telefono.
     final tts = _tts ??= FlutterTts();
     await tts.setLanguage('it-IT');
     await tts.stop();
@@ -675,7 +675,7 @@ class _ChatPageState extends State<ChatPage> {
   String _testoChat() {
     final b = StringBuffer();
     for (final m in _msgs.where((m) => !m.pensa)) {
-      b.writeln(m.io ? 'Tu: ${m.testo}' : 'Aethra: ${m.testo}');
+      b.writeln(m.io ? 'Tu: ${m.testo}' : 'Surrexi: ${m.testo}');
       b.writeln();
     }
     return b.toString().trim();
@@ -729,7 +729,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   /// Il microfono accende e spegne la conversazione a voce: finché è attiva,
-  /// Aehtra ti ascolta, risponde a voce e poi torna ad ascoltarti.
+  /// Surrexi ti ascolta, risponde a voce e poi torna ad ascoltarti.
   Future<void> _microfono() async {
     if (_conversazione) {
       setState(() => _conversazione = false);
@@ -740,7 +740,7 @@ class _ChatPageState extends State<ChatPage> {
     if (!await Dettatura.prepara()) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Per parlare con Aethra consenti microfono e riconoscimento vocale in Impostazioni › Aethra.')));
+          content: Text('Per parlare con Surrexi consenti microfono e riconoscimento vocale in Impostazioni › Surrexi.')));
       return;
     }
     _vibra('media');
@@ -866,7 +866,15 @@ class _ChatPageState extends State<ChatPage> {
           onTap: _admin ? _apriCollegamento : null,
           behavior: HitTestBehavior.opaque,
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Text('Aethra', style: TextStyle(color: t.testo, fontSize: 19, fontWeight: FontWeight.w600)),
+            Image.asset(
+              t.testo.computeLuminance() > 0.5
+                  ? 'assets/grafica/surrexi_segno_chiaro.png'
+                  : 'assets/grafica/surrexi_segno.png',
+              height: 26,
+              excludeFromSemantics: true,
+            ),
+            const SizedBox(width: 5),
+            Text('Surrexi', style: TextStyle(color: t.testo, fontSize: 19, fontWeight: FontWeight.w600)),
             const SizedBox(width: 8),
             // accesa/spenta e connessione al modello: solo l'admin (2/12/2026)
             if (_admin) ...[
@@ -964,7 +972,7 @@ class _ChatPageState extends State<ChatPage> {
     return Padding(
       padding: const EdgeInsets.only(top: 24),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Sono Aethra.', style: TextStyle(fontSize: 22 * scala, fontWeight: FontWeight.w600, color: t.testo)),
+        Text('Sono Surrexi.', style: TextStyle(fontSize: 22 * scala, fontWeight: FontWeight.w600, color: t.testo)),
         const SizedBox(height: 4),
         Text('Scrivimi qui sotto, mandami una foto o scegli da dove partire.',
             style: TextStyle(fontSize: 15 * scala, color: t.testo3)),
@@ -983,7 +991,7 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  /// Le azioni sotto una risposta di Aethra: nascoste finché non si tiene premuta
+  /// Le azioni sotto una risposta di Surrexi: nascoste finché non si tiene premuta
   /// la risposta. Solo «Riprova» resta sempre visibile quando la risposta è fallita.
   Widget _azioni(Msg x, bool ultima, {bool completa = true}) {
     final t = _t;
@@ -1040,7 +1048,7 @@ class _ChatPageState extends State<ChatPage> {
         const SizedBox(width: 12),
         Expanded(
           child: Text(
-            'Aethra si sta svegliando${da > 0 ? ' (da $da min)' : ''}: di solito ci vogliono alcuni minuti. '
+            'Surrexi si sta svegliando${da > 0 ? ' (da $da min)' : ''}: di solito ci vogliono alcuni minuti. '
             'Ti avviso io quando è pronta.',
             style: TextStyle(fontSize: 13, color: t.testo2),
           ),
@@ -1094,7 +1102,7 @@ class _ChatPageState extends State<ChatPage> {
         ),
       );
 
-  // Tasto + (1/12/2026): foto (fotocamera o galleria) o file da far leggere ad Aehtra.
+  // Tasto + (1/12/2026): foto (fotocamera o galleria) o file da far leggere a Surrexi.
   Widget _menuAllega() => PopupMenuButton<String>(
         tooltip: 'Allega',
         icon: Icon(Icons.add, color: _fotoInAttesa.isNotEmpty ? kOro : _t.testo2),
@@ -1163,7 +1171,7 @@ class _ChatPageState extends State<ChatPage> {
       setState(() {
         _occupata = true;
         _msgs.add(Msg(true, '📎 ${f.name}'));
-        _msgs.add(Msg(false, 'Aethra sta leggendo il file…', pensa: true));
+        _msgs.add(Msg(false, 'Surrexi sta leggendo il file…', pensa: true));
       });
       _giu();
       final testo = LettoreFile.leggi(f.name, f.bytes!);
@@ -1315,7 +1323,7 @@ class _ChatPageState extends State<ChatPage> {
                           ? 'Ti ascolto…'
                           : (_conversazione
                               ? 'Conversazione a voce…'
-                              : (_fotoInAttesa.isNotEmpty ? 'Cosa vuoi sapere della foto?' : 'Scrivi ad Aethra')),
+                              : (_fotoInAttesa.isNotEmpty ? 'Cosa vuoi sapere della foto?' : 'Scrivi a Surrexi')),
                       hintStyle: TextStyle(color: t.testo3),
                       border: InputBorder.none,
                       isDense: true,
@@ -1327,7 +1335,7 @@ class _ChatPageState extends State<ChatPage> {
                 IconButton(
                   icon: Icon(_conversazione ? Icons.mic : Icons.mic_none,
                       color: _conversazione ? (_ascolto ? Colors.redAccent : const Color(0xFFFF8A9A)) : t.testo2),
-                  tooltip: _conversazione ? 'Conversazione a voce attiva: tocca per terminare' : 'Parla con Aethra',
+                  tooltip: _conversazione ? 'Conversazione a voce attiva: tocca per terminare' : 'Parla con Surrexi',
                   onPressed: _microfono,
                 ),
                 Padding(
@@ -1341,7 +1349,7 @@ class _ChatPageState extends State<ChatPage> {
                         backgroundColor: t.invio,
                         disabledBackgroundColor: t.bordo,
                       ),
-                      // Mentre Aethra scrive, il tasto diventa «ferma».
+                      // Mentre Surrexi scrive, il tasto diventa «ferma».
                       icon: Icon(_occupata ? Icons.stop_rounded : Icons.arrow_upward_rounded, size: 22, color: t.invioIcona),
                       tooltip: _occupata ? 'Ferma la risposta' : 'Invia',
                       onPressed: _occupata ? _ferma : () => _invia(),

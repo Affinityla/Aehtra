@@ -9,7 +9,7 @@ class Coppia {
   Map<String, String> toJson() => {'q': q, 'a': a};
 }
 
-/// Memoria di Aehtra: ricorda ciò che ha imparato e risponde da sola.
+/// Memoria di Surrexi: ricorda ciò che ha imparato e risponde da sola.
 /// Le chiavi di salvataggio sono le stesse della versione 0.3: aggiornando l'app
 /// non si perde niente.
 class Memoria {

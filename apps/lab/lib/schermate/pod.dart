@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 import '../tema.dart';
 import 'indietro.dart';
 
-/// Pannello per accendere o spegnere il pod che ospita Aehtra, senza passare
+/// Pannello per accendere o spegnere il pod che ospita Surrexi, senza passare
 /// dal sito di RunPod. Solo per Andrei: serve la chiave admin del sito.
 Future<void> apriPod(BuildContext context, Aehtra aehtra) => showModalBottomSheet<void>(
       context: context,
@@ -168,9 +168,9 @@ class _PodState extends State<_Pod> {
   Widget build(BuildContext context) => Padding(
         padding: EdgeInsets.fromLTRB(18, 18, 18, 18 + MediaQuery.of(context).viewInsets.bottom),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('Pod Aethra', style: TextStyle(color: kOro, fontSize: 18, fontWeight: FontWeight.w700)),
+          const Text('Pod Surrexi', style: TextStyle(color: kOro, fontSize: 18, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
-          const Text('Accendi o spegni la macchina che ospita Aethra, senza passare dal sito di RunPod.',
+          const Text('Accendi o spegni la macchina che ospita Surrexi, senza passare dal sito di RunPod.',
               style: TextStyle(color: Colors.white60, fontSize: 13)),
           const SizedBox(height: 14),
           if (_chiave.text.trim().isEmpty)

@@ -93,7 +93,7 @@ void main() {
     await a.rispondi('Come ti chiami?');
     final msgs = s.ultima!['messages'] as List;
     expect(msgs.first['role'], 'system');
-    expect(msgs.first['content'], contains('Aethra'));
+    expect(msgs.first['content'], contains('Surrexi'));
     expect(msgs[1]['role'], 'system');
     expect(msgs.length, 5); // istruzioni + chi scrive + domanda + risposta + domanda
     expect(s.ultima!['model'], 'aehtra');
@@ -269,7 +269,7 @@ void main() {
     await c.salva(x);
     expect(c.elenco().map((x) => x.id), ['2']);
     expect(c.elenco(archiviate: true).map((x) => x.id), ['1']);
-    expect(c.leggi('2')!.comeTesto(), contains('Aethra: Ecco i turni'));
+    expect(c.leggi('2')!.comeTesto(), contains('Surrexi: Ecco i turni'));
     await c.elimina('2');
     expect(c.numero, 1);
     await c.eliminaTutte();

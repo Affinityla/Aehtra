@@ -10,7 +10,7 @@ import 'package:http/http.dart' as http;
 
 import '../tema.dart';
 
-/// File d'addestramento di Aethra caricati dall'app (1/12/2026).
+/// File d'addestramento di Surrexi caricati dall'app (1/12/2026).
 ///
 /// L'admin sceglie un .jsonl (o uno .zip con dentro dei .jsonl); il server lo
 /// controlla, toglie le righe che non vanno, sistema l'identità nel messaggio
@@ -134,7 +134,7 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
     }
     if (daMandare.isEmpty) return _avviso('Nessun file .jsonl trovato.');
     if (!mounted) return;
-    // 2/12/2026: prima si sceglie il cervello (Aethra o AFFINITY), poi il tipo di file
+    // 2/12/2026: prima si sceglie il cervello (Surrexi o AFFINITY), poi il tipo di file
     final cervello = await _chiediCervello(daMandare.length);
     if (cervello == null || !mounted) return;
     final scelta = cervello == 'affinity' ? await _chiediTipoAffinity(daMandare.length) : await _chiediIdentita(daMandare.length);
@@ -144,7 +144,7 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
     for (final f in daMandare) {
       try {
         // l'esame di AFFINITY si riconosce dal nome (il lotto lo cerca così): «affinity_…»;
-        // un esame di Aethra non deve contenere «affinity» nel nome, se no finirebbe all'altro cervello
+        // un esame di Surrexi non deve contenere «affinity» nel nome, se no finirebbe all'altro cervello
         final nomeEsame = cervello == 'affinity'
             ? (f.key.toLowerCase().contains('affinity') ? f.key : 'affinity_${f.key}')
             : f.key.replaceAll(RegExp('affinity', caseSensitive: false), 'aethra');
@@ -171,7 +171,7 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
           backgroundColor: kCarta,
           title: Text(n == 1 ? 'Per chi è questo file?' : 'Per chi sono questi file? ($n)', style: const TextStyle(color: kOro)),
           children: [
-            _opzione(c, 'aethra', 'Aethra (chat)', 'L\'adattatore della chat di tutti i giorni'),
+            _opzione(c, 'aethra', 'Surrexi (chat)', 'L\'adattatore della chat di tutti i giorni'),
             _opzione(c, 'affinity', 'AFFINITY (enigmi)', 'L\'adattatore che crea e corregge gli enigmi del gioco: la chat non viene toccata'),
           ],
         ),
@@ -193,11 +193,11 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
         context: context,
         builder: (c) => SimpleDialog(
           backgroundColor: kCarta,
-          title: Text(n == 1 ? 'Aethra: che file è?' : 'Aethra: che file sono? ($n)', style: const TextStyle(color: kOro)),
+          title: Text(n == 1 ? 'Surrexi: che file è?' : 'Surrexi: che file sono? ($n)', style: const TextStyle(color: kOro)),
           children: [
-            _opzione(c, 'quotidiana', 'Uso quotidiano (consigliato)', 'Aethra come IA di tutti i giorni: scrivere, studiare, conti, vita quotidiana'),
+            _opzione(c, 'quotidiana', 'Uso quotidiano (consigliato)', 'Surrexi come IA di tutti i giorni: scrivere, studiare, conti, vita quotidiana'),
             _opzione(c, 'originale', 'Lascia il messaggio di sistema', 'Tiene quello del file, togliendo solo il nome del creatore'),
-            _opzione(c, 'esame', 'È un esame (non si addestra)', 'Domande con la risposta attesa, usate solo per misurare Aethra prima e dopo'),
+            _opzione(c, 'esame', 'È un esame (non si addestra)', 'Domande con la risposta attesa, usate solo per misurare Surrexi prima e dopo'),
           ],
         ),
       );
@@ -330,7 +330,7 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
         content: Text('${a['file']} file approvati, ${a['esempi']} esempi.\n'
             'Durata stimata su A100: circa ${a['minuti']} minuti'
             '${(a['tariffa'] as num? ?? 0) > 0 ? ', costo circa ${(a['costo'] as num).toStringAsFixed(2).replaceAll('.', ',')} \$ (pod a ${(a['tariffa'] as num).toStringAsFixed(2).replaceAll('.', ',')} \$/ora)' : ''}.\n\n'
-            'Il pod deve essere acceso. Se Aethra peggiora all\'esame, il sistema rimette da solo la versione di prima.'),
+            'Il pod deve essere acceso. Se Surrexi peggiora all\'esame, il sistema rimette da solo la versione di prima.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annulla')),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Addestra')),
@@ -349,7 +349,7 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
   }
 
   Future<void> _soloEsame() async {
-    // 3/12/2026: si sceglie quale cervello esaminare (prima partiva sempre Aethra)
+    // 3/12/2026: si sceglie quale cervello esaminare (prima partiva sempre Surrexi)
     final c = await showDialog<String>(
       context: context,
       builder: (c) => AlertDialog(
@@ -359,7 +359,7 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(c), child: const Text('Annulla')),
           OutlinedButton(onPressed: () => Navigator.pop(c, 'affinity'), child: const Text('AFFINITY')),
-          FilledButton(onPressed: () => Navigator.pop(c, 'aethra'), child: const Text('Aethra')),
+          FilledButton(onPressed: () => Navigator.pop(c, 'aethra'), child: const Text('Surrexi')),
         ],
       ),
     );
@@ -367,7 +367,7 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
     try {
       final r = await _http.post(_u('/api/aehtra/esame-adesso', {'c': c})).timeout(const Duration(seconds: 40));
       final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
-      _avviso(j['ok'] == true ? 'Esame di ${c == 'affinity' ? 'AFFINITY' : 'Aethra'} partito: il risultato compare qui sotto.' : (j['errore']?.toString() ?? 'Non è partito.'));
+      _avviso(j['ok'] == true ? 'Esame di ${c == 'affinity' ? 'AFFINITY' : 'Surrexi'} partito: il risultato compare qui sotto.' : (j['errore']?.toString() ?? 'Non è partito.'));
     } catch (_) {
       _avviso('Il server non risponde.');
     }
@@ -399,12 +399,12 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
   }
 
   Future<void> _salvaSulServer() async {
-    // 2/12/2026: un tocco salva tutto: Aethra nel suo posto e AFFINITY nel suo, uno dopo l'altro
+    // 2/12/2026: un tocco salva tutto: Surrexi nel suo posto e AFFINITY nel suo, uno dopo l'altro
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Salvare sul server?'),
-        content: const Text('Copio dal pod al server l\'adattatore di Aethra e quello di AFFINITY, ognuno nel suo posto, '
+        content: const Text('Copio dal pod al server l\'adattatore di Surrexi e quello di AFFINITY, ognuno nel suo posto, '
             'e ricontrollo che le copie siano identiche. Dura una ventina di minuti; la chat resta attiva.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annulla')),
@@ -439,7 +439,7 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
     final parte = (s['parte'] as num?)?.toInt() ?? 1, di = (s['di'] as num?)?.toInt() ?? 1;
     final pezzo = tot > 0 ? (fatti / tot).clamp(0.0, 1.0) : 0.0;
     final perc = fase == 'salvato' ? parte / di : ((parte - 1 + pezzo) / di).clamp(0.0, 1.0);
-    final chi = switch (s['adattatore']) { 'affinity' => 'AFFINITY', 'aethra' => 'Aethra', _ => 'Aethra e AFFINITY' };
+    final chi = switch (s['adattatore']) { 'affinity' => 'AFFINITY', 'aethra' => 'Surrexi', _ => 'Surrexi e AFFINITY' };
     final fermo = (fase == 'preparo' || fase == 'carico' || fase == 'controllo' || fase == 'salvato') && !_salvaInCorso;
     final (colore, titolo) = switch (fase) {
       'fatto' => (Colors.greenAccent, 'Salvato sul server · $chi'),
@@ -652,7 +652,7 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
   /// A quale adattatore va il file: AFFINITY se è «regista di AFFINITY» o un esame con «affinity» nel nome.
   String _cervello(Map f) {
     final aff = f['identita'] == 'affinity' || (f['identita'] == 'esame' && '${f['nome']}'.toLowerCase().contains('affinity'));
-    return aff ? '→ AFFINITY' : '→ Aethra';
+    return aff ? '→ AFFINITY' : '→ Surrexi';
   }
 
   String _identita(dynamic v) => switch (v) {
@@ -687,7 +687,7 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
           onPressed: esempi > 0 && !attivo ? _addestraAdesso : null,
           label: Text(attivo ? 'Addestramento in corso' : 'Addestra adesso ($esempi esempi)'),
         ),
-        // 2/12/2026: solo l'esame di Aethra, per vedere come va senza addestrarla
+        // 2/12/2026: solo l'esame di Surrexi, per vedere come va senza addestrarla
         OutlinedButton.icon(
           icon: const Icon(Icons.fact_check_outlined, size: 18),
           onPressed: attivo ? null : _soloEsame,
@@ -702,7 +702,7 @@ class _PannelloFileAddestramentoState extends State<PannelloFileAddestramento> {
       ]),
       _barraSalva(),
       _barraProgresso(),
-      _schedaValutazione(Valutazione.daRegistro(_righe, affinity: false), 'Aethra'),
+      _schedaValutazione(Valutazione.daRegistro(_righe, affinity: false), 'Surrexi'),
       _schedaValutazione(Valutazione.daRegistro(_righe, affinity: true), 'AFFINITY'),
       if (_carico) const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator()),
       if (_errore != null) Text(_errore!, style: const TextStyle(color: Colors.orangeAccent, fontSize: 12)),

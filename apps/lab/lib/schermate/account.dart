@@ -6,7 +6,7 @@ import '../servizi/google_account.dart';
 import '../tema.dart';
 import 'indietro.dart';
 
-/// Pannello "chi sei": facoltativo. Se ti registri, Aehtra impara il tuo nome
+/// Pannello "chi sei": facoltativo. Se ti registri, Surrexi impara il tuo nome
 /// e lo usa in chat; se non lo fai, resta vaga su chi le sta scrivendo (va
 /// bene lo stesso). Una password serve solo a evitare che un altro telefono
 /// rubi un nome già preso, non è un vero sistema di permessi.
@@ -208,7 +208,7 @@ class _AccountState extends State<_Account> {
         const Text('Chi sei', style: TextStyle(color: kOro, fontSize: 18, fontWeight: FontWeight.w700)),
         const SizedBox(height: 6),
         const Text(
-          'Aethra conosce il tuo nome solo se glielo dici in chat («mi chiamo…»). '
+          'Surrexi conosce il tuo nome solo se glielo dici in chat («mi chiamo…»). '
           'Il nome resta salvato solo su questo telefono, mai sul server.',
           style: TextStyle(color: Colors.white60, fontSize: 13),
         ),
@@ -216,7 +216,7 @@ class _AccountState extends State<_Account> {
         Row(children: [
           Expanded(
             child: Text(
-              widget.aehtra.nome.isEmpty ? 'Aethra non sa come ti chiami.' : 'Aethra ti chiama: ${widget.aehtra.nome}',
+              widget.aehtra.nome.isEmpty ? 'Surrexi non sa come ti chiami.' : 'Surrexi ti chiama: ${widget.aehtra.nome}',
               style: const TextStyle(color: Colors.white, fontSize: 14),
             ),
           ),

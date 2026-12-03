@@ -5,7 +5,7 @@ import 'archivio.dart';
 import 'server.dart';
 
 /// Coda dei feedback: si salvano in un file sul telefono e partono verso il server
-/// quando c'è rete. Aehtra li ritira quando viene accesa sul pod.
+/// quando c'è rete. Surrexi li ritira quando viene accesa sul pod.
 class CodaFeedback {
   static const _kDisp = 'aehtra-dispositivo';
   final File file;

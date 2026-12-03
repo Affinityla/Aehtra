@@ -23,8 +23,8 @@ class EsitoAccount {
 /// Registra un nome nuovo, o verifica la password di uno già registrato.
 ///
 /// Facoltativo: chi non chiama mai questa funzione resta semplicemente
-/// anonimo per Aehtra (vedi [Modello.chiedi]). Non è un vero sistema di
-/// permessi, solo un modo perché Aehtra impari un nome senza che un altro
+/// anonimo per Surrexi (vedi [Modello.chiedi]). Non è un vero sistema di
+/// permessi, solo un modo perché Surrexi impari un nome senza che un altro
 /// telefono possa rubarlo scrivendo lo stesso nome.
 ///
 /// Con azione 'recupera', [password] è la NUOVA password e [recupero] è il

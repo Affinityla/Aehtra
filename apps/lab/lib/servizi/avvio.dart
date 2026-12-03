@@ -21,7 +21,7 @@ class ArchivioTelefono implements Archivio {
   Future<void> scriviInt(String chiave, int valore) => _p.setInt(chiave, valore);
 }
 
-/// Collega Aehtra al telefono: archivio e cartella dei contenuti scaricati.
+/// Collega Surrexi al telefono: archivio e cartella dei contenuti scaricati.
 Future<Aehtra> avviaAehtra() async {
   final p = await SharedPreferences.getInstance();
   final base = await getApplicationSupportDirectory();

@@ -12,9 +12,9 @@ import 'personaggi.dart';
 import 'server.dart';
 import 'stile.dart';
 
-/// Da dove arriva una risposta di Aehtra.
+/// Da dove arriva una risposta di Surrexi.
 enum Fonte {
-  /// Dal suo modello linguistico, addestrato appositamente: la Aehtra vera.
+  /// Dal suo modello linguistico, addestrato appositamente: la Surrexi vera.
   modello,
 
   /// Senza collegamento: una risposta che ricordava.
@@ -40,7 +40,7 @@ class Risposta {
   const Risposta(this.testo, this.fonte, {this.ms, this.fermata = false, this.motivo});
 }
 
-/// Aehtra, la IA centrale: è l'unico punto da cui le app passano.
+/// Surrexi, la IA centrale: è l'unico punto da cui le app passano.
 ///
 /// Il suo cervello è il modello servito sul server di Andrei. Se il server non
 /// risponde, se la cava da sola sul telefono con memoria e piccola rete.
@@ -78,7 +78,7 @@ class Aehtra {
       required this.archivio,
       this.rete});
 
-  /// Prepara Aehtra: [cartella] è dove tenere i file scaricati dal server.
+  /// Prepara Surrexi: [cartella] è dove tenere i file scaricati dal server.
   static Future<Aehtra> avvia(
       {required Archivio archivio, required Directory cartella, Server? server, http.Client? client}) async {
     final s = server ?? Server();
@@ -225,7 +225,7 @@ class Aehtra {
     return r;
   }
 
-  /// Nuova conversazione: Aehtra dimentica la cronologia e le foto.
+  /// Nuova conversazione: Surrexi dimentica la cronologia e le foto.
   void nuovaChat() {
     storia.clear();
     _fotoRecenti = const [];
@@ -262,7 +262,7 @@ class Aehtra {
     feedback.invia();
   }
 
-  /// Nome che chi usa l'app ha detto ad Aehtra («mi chiamo…»). Resta solo
+  /// Nome che chi usa l'app ha detto a Surrexi («mi chiamo…»). Resta solo
   /// su questo telefono: non va mai nei feedback né nei dati del server (1/12/2026).
   String get nome => archivio.leggi('nome-utente') ?? '';
   void impostaNome(String n) {
@@ -310,7 +310,7 @@ class Aehtra {
     feedback.invia();
   }
 
-  /// Il padrone corregge una risposta: Aehtra la ricorda subito e la impara alla prossima accensione.
+  /// Il padrone corregge una risposta: Surrexi la ricorda subito e la impara alla prossima accensione.
   Future<void> correggi(String domanda, String risposta, String giusta) async {
     await memoria.impara(domanda, giusta);
     await feedback.aggiungi({'tipo': 'correzione', 'domanda': senzaNome(domanda), 'risposta': senzaNome(risposta), 'risposta_giusta': senzaNome(giusta)});
@@ -339,7 +339,7 @@ class Aehtra {
     return _podAcceso!;
   }
 
-  /// Chiede ad Aehtra una battuta nella voce di un personaggio (vedi personaggi.dart):
+  /// Chiede a Surrexi una battuta nella voce di un personaggio (vedi personaggi.dart):
   /// lei resta la regista, ma la scrive nel suo tono. Non tocca la cronologia
   /// della chat principale. Registra la battuta nel feedback per il pannello
   /// admin (idea "portare i personaggi dentro aehtra_core").
@@ -347,7 +347,7 @@ class Aehtra {
   /// Decisione di Andrei: i personaggi non devono MAI accendere il pod da
   /// soli. Se non risulta già acceso (controllo di sola lettura, in cache)
   /// torna subito una delle frasi di default del personaggio, senza nemmeno
-  /// provare a chiedere ad Aehtra. Lo stesso succede se, pur risultando
+  /// provare a chiedere a Surrexi. Lo stesso succede se, pur risultando
   /// acceso, la richiesta vera e propria fallisce comunque (pod spentosi
   /// nel frattempo): in quel caso la pausa impedisce anche di ricontrollare
   /// per un minuto.

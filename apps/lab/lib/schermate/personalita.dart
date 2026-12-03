@@ -8,7 +8,7 @@ import '../servizi/voce.dart';
 import '../tema.dart';
 import '../servizi/senza_chiavi.dart';
 
-/// Personalità di Aehtra (30/11/2026, pannello admin): il carattere con cui
+/// Personalità di Surrexi (30/11/2026, pannello admin): il carattere con cui
 /// risponde in chat e la voce con cui parla. Valgono per tutti; si salvano sul
 /// server (/api/aehtra/personalita). Il carattere vale dal messaggio dopo; la
 /// voce nuova viene preparata dal pod entro qualche minuto.
@@ -133,7 +133,7 @@ class _PersonalitaPageState extends State<PersonalitaPage> {
 
   Future<void> _ascolta() async {
     if (_lettore.parlando) return _lettore.ferma();
-    final errore = await _lettore.leggi('Ciao, sono Aethra. Questa è la mia voce: ti piace come suono?');
+    final errore = await _lettore.leggi('Ciao, sono Surrexi. Questa è la mia voce: ti piace come suono?');
     if (errore != null && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(errore)));
     _aggiornaStatoVoce();
   }
@@ -173,7 +173,7 @@ class _PersonalitaPageState extends State<PersonalitaPage> {
         backgroundColor: kCarta,
         appBar: AppBar(
           backgroundColor: const Color(0xE01A1540),
-          title: const Text('Personalità di Aethra', style: TextStyle(color: kOro)),
+          title: const Text('Personalità di Surrexi', style: TextStyle(color: kOro)),
           iconTheme: const IconThemeData(color: kOro),
         ),
         body: _carico

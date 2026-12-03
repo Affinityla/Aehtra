@@ -1,6 +1,6 @@
-/// Il cervello di Aehtra, separato dalle schermate.
+/// Il cervello di Surrexi, separato dalle schermate.
 ///
-/// Le app (Lab oggi, Gioco domani) parlano solo con [Aehtra]: lei decide se
+/// Le app (Lab oggi, Gioco domani) parlano solo con [Surrexi]: lei decide se
 /// rispondere con il suo modello o, senza collegamento, con memoria e piccola rete.
 library aehtra_core;
 
