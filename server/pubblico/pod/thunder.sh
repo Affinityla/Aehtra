@@ -26,6 +26,17 @@ case "$SCELTA" in
   2) BERSAGLIO=affinity ;;
   *) echo "Scelta non valida: mi fermo."; exit 1 ;;
 esac
+# 2b. quanti giri (ogni esempio viene letto 1 o 2 volte): 1 giro = circa meta' tempo e meta' costo
+echo
+echo "Quanti giri vuoi fare? (ogni esempio viene imparato 1 o 2 volte)"
+echo "  1 = piu' veloce (circa meta' tempo), per file grandi"
+echo "  2 = piu' sicuro (come finora), per file piccoli o fatti precisi"
+read -r -p "Scrivi 1 oppure 2 e premi Invio [2]: " GIRI
+case "${GIRI:-2}" in
+  1) EPOCHE=1 ;;
+  2) EPOCHE=2 ;;
+  *) echo "Scelta non valida: mi fermo."; exit 1 ;;
+esac
 # 3. cartelle (su Thunder /workspace non esiste: la creo)
 sudo mkdir -p /workspace 2>/dev/null || mkdir -p /workspace
 sudo chown -R "$(id -u):$(id -g)" /workspace 2>/dev/null
@@ -63,8 +74,8 @@ echo "Aethra pronta."
 # l'esame «prima» si rifà sempre con il server appena acceso
 rm -f $B/lotto/esito_prima.* $B/lotto_affinity/esito_prima.*
 # 8. addestramento con i file caricati e approvati nell'app. Gira da solo anche se chiudi la finestra.
-echo "Parto con l'addestramento ($BERSAGLIO). L'andamento lo vedi anche nell'app."
-nohup env BERSAGLIO=$BERSAGLIO PEZZO=caricati SVEGLIA=0 AFFINITY_TOKEN="$AFFINITY_TOKEN" bash lotto.sh > $B/lotto_thunder.log 2>&1 &
+echo "Parto con l'addestramento ($BERSAGLIO, $EPOCHE giri). L'andamento lo vedi anche nell'app."
+nohup env BERSAGLIO=$BERSAGLIO PEZZO=caricati SVEGLIA=0 EPOCHE=$EPOCHE AFFINITY_TOKEN="$AFFINITY_TOKEN" bash lotto.sh > $B/lotto_thunder.log 2>&1 &
 sleep 5
 echo
 echo "Fatto. Puoi chiudere questa finestra: l'addestramento continua."
