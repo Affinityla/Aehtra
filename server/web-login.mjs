@@ -2,14 +2,13 @@ const HOST = "https://aehtra.giveme1m.it";
 const COOKIE = "__Host-aethra_session";
 const MAX_AGE = 8 * 60 * 60;
 const TOKEN = /^(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}){2}$/i;
-const CLIENT = "35793393749-gqsv32q9mogrqhm95k3dq4bevmd6tei2.apps.googleusercontent.com";
 const secure = {
   "cache-control": "no-store",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "x-frame-options": "DENY",
-  "cross-origin-opener-policy": "same-origin-allow-popups",
-  "content-security-policy": "default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'",
+  "cross-origin-opener-policy": "same-origin",
+  "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'",
 };
 const json = (body, status = 200, headers = {}) => Response.json(body, { status, headers: { ...secure, ...headers } });
 const err = (msg, status) => json({ errore: msg }, status);
@@ -47,19 +46,22 @@ export async function aethraWeb(req, env) {
     if (!res.ok) return err("Pagina non disponibile.", 503);
     return new Response(res.body, { headers: { ...secure, "content-type": "text/html; charset=utf-8" } });
   }
-  if (pathname === "/web/config" && req.method === "GET") return json({ clientId: env.GOOGLE_WEB_CLIENT_ID_AEHTRA || CLIENT, sessione: !!session(req) });
+  if (pathname === "/web/config" && req.method === "GET") return json({ sessione: !!session(req) });
   if (req.method !== "POST") return err("Metodo non consentito.", 405);
   if (req.headers.get("origin") !== HOST) return err("Origine non consentita.", 403);
   try {
     if (pathname === "/web/accedi") {
-      const b = await body(req, 12288).catch(() => null);
-      if (!b || typeof b.credential !== "string" || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(b.credential)) return err("Credenziale Google non valida.", 400);
-      const old = session(req);
-      if (old) return err("Esci dalla sessione prima di cambiare account.", 409);
-      const r = await call(env, "/api/aehtra/account-google-web", { idToken: b.credential });
+      const b = await body(req, 2048).catch(() => null);
+      const nome = typeof b?.nome === "string" ? b.nome.trim() : "";
+      const password = b?.password;
+      if (!/^[a-zà-ÿ0-9 ]{2,24}$/i.test(nome) || typeof password !== "string" || password.length < 4 || password.length > 200) return err("Nome o password non validi.", 400);
+      if (session(req)) return err("Esci dalla sessione prima di cambiare account.", 409);
+      const r = await call(env, "/api/aehtra/account", { azione: "accedi", nome, password });
       const d = await r.json().catch(() => null);
       if (!r.ok || !d?.ok || !TOKEN.test(d.sessione) || d.chiaveAdmin) {
-        return err(r.status === 401 ? "Accesso Google non valido." : "Accesso web non disponibile.", r.status === 401 ? 401 : 503);
+        if ([400,401,403,404].includes(r.status)) return err("Nome o password non validi.", 401);
+        if (r.status === 429) return err("Troppi tentativi. Riprova più tardi.", 429);
+        return err("Accesso web non disponibile.", 503);
       }
       return json({ ok: true }, 200, { "set-cookie": cookie(d.sessione, MAX_AGE) });
     }
