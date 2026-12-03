@@ -108,9 +108,9 @@ def scarica():
 
 def salva_hf(nota=""):
     """Secondo backup su Hugging Face (repo privata), se nel pod ci sono HF_TOKEN
-    con permesso di scrittura e AEHTRA_HF_REPO (es. nomeutente/aehtra-adattatore)."""
-    if SCOMPARTO:
-        return  # il backup su Hugging Face è solo per l'adattatore della chat
+    con permesso di scrittura e AEHTRA_HF_REPO (es. nomeutente/aehtra-adattatore).
+    3/12/2026: anche gli adattatori a parte (ADATTATORE_C, es. affinity) vanno su HF,
+    nella stessa repo ma nella cartella col loro nome; quello della chat resta nella radice."""
     tok, repo = os.environ.get("HF_TOKEN", ""), os.environ.get("AEHTRA_HF_REPO", "")
     if not tok or not repo:
         print("Backup su Hugging Face saltato: mancano HF_TOKEN o AEHTRA_HF_REPO nel pod.", flush=True)
@@ -119,8 +119,10 @@ def salva_hf(nota=""):
         from huggingface_hub import HfApi
         api = HfApi(token=tok)
         api.create_repo(repo, private=True, exist_ok=True)
-        api.upload_folder(folder_path=A, repo_id=repo, commit_message=("Adattatore di Aehtra " + time.strftime("%Y-%m-%d %H:%M") + " " + nota).strip())
-        print("Backup su Hugging Face fatto:", repo, flush=True)
+        nome = ("AFFINITY" if SCOMPARTO == "affinity" else SCOMPARTO) if SCOMPARTO else "Aehtra"
+        api.upload_folder(folder_path=A, repo_id=repo, path_in_repo=(SCOMPARTO or None),
+                          commit_message=("Adattatore di " + nome + " " + time.strftime("%Y-%m-%d %H:%M") + " " + nota).strip())
+        print("Backup su Hugging Face fatto:", repo + ("/" + SCOMPARTO if SCOMPARTO else ""), flush=True)
     except Exception as e:
         print("Backup su Hugging Face non riuscito:", str(e)[:200], flush=True)
 
