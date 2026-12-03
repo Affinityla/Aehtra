@@ -12,19 +12,19 @@ test("La pagina apre l'accesso, non pubblica i token e impedisce gli iframe",asy
  assert.equal((await aethraWeb(req("/aethra-web/chat.shell.txt"),env)).headers.get("location"),host+"/login");
 });
 test("Origine estranea bloccata prima del backend",async()=>{
- assert.equal((await aethraWeb(req("/web/accedi",{credential:"a.b.c"},{origin:"https://estraneo.example"}),env)).status,403);
+ assert.equal((await aethraWeb(req("/web/accedi",{nome:"Account Test",password:"finta123"},{origin:"https://estraneo.example"}),env)).status,403);
 });
-test("Google usa la rotta a privilegi limitati, cookie non leggibile da JS",async()=>{
- const r=await aethraWeb(req("/web/accedi",{credential:"a.b.c"}),{GIOCO:{fetch:async q=>{
-  assert.equal(new URL(q.url).pathname,"/api/aehtra/account-google-web");
-  assert.deepEqual(await q.json(),{idToken:"a.b.c"});
+test("Accesso a un account Aethra esistente, cookie non leggibile da JS",async()=>{
+ const r=await aethraWeb(req("/web/accedi",{nome:"Account Test",password:"finta123"}),{GIOCO:{fetch:async q=>{
+  assert.equal(new URL(q.url).pathname,"/api/aehtra/account");
+  assert.deepEqual(await q.json(),{azione:"accedi",nome:"Account Test",password:"finta123"});
   return Response.json({ok:true,sessione:token,nome:"Demo"});
  }}});
  assert.deepEqual(await r.json(),{ok:true});
  assert.match(r.headers.get("set-cookie"),/Secure; HttpOnly; SameSite=Strict; Max-Age=28800/);
 });
 test("Errore di upstream o credenziale admin inattesa non crea una sessione",async()=>{
- const r=await aethraWeb(req("/web/accedi",{credential:"a.b.c"}),{GIOCO:{fetch:async()=>Response.json({ok:true,sessione:token,chiaveAdmin:"non deve uscire"})}});
+ const r=await aethraWeb(req("/web/accedi",{nome:"Account Test",password:"finta123"}),{GIOCO:{fetch:async()=>Response.json({ok:true,sessione:token,chiaveAdmin:"non deve uscire"})}});
  assert.equal(r.status,503);assert.equal(r.headers.get("set-cookie"),null);
  assert.doesNotMatch(await r.text(),/non deve uscire/);
 });
@@ -53,4 +53,9 @@ test("Logout revoca la sessione prima di cancellare il cookie",async()=>{
   return Response.json({ok:true});
  }}});
  assert.match(r.headers.get("set-cookie"),/Max-Age=0/);
+});
+
+test("Il browser non può registrare un account tramite questo form",async()=>{
+ const r=await aethraWeb(req("/web/accedi",{azione:"registrati",nome:"Account Test",password:"finta123"}),{GIOCO:{fetch:async q=>{assert.equal((await q.json()).azione,"accedi");return new Response("",{status:404})}}});
+ assert.equal(r.status,401);assert.equal(r.headers.get("set-cookie"),null);
 });
