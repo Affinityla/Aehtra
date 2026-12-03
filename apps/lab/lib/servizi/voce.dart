@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:aehtra_core/aehtra_core.dart';
+import 'package:surrexi_core/surrexi_core.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter_pcm_sound/flutter_pcm_sound.dart';
 import 'package:path_provider/path_provider.dart';
@@ -328,7 +328,7 @@ class Lettore {
   Directory? _cartella;
   Future<File> _fileTemporaneo(int n) async {
     _cartella ??= await getTemporaryDirectory();
-    return File('${_cartella!.path}/aehtra_voce_$n.wav');
+    return File('${_cartella!.path}/surrexi_voce_$n.wav');
   }
 
   // Prima controllava ogni 200 ms se la lettura era stata fermata (consumo

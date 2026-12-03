@@ -1,4 +1,4 @@
-name: aehtra
+name: surrexi
 description: Surrexi — IA di uso quotidiano (e autrice degli enigmi di AFFINITY).
 publish_to: none
 version: 0.18.28+57
@@ -24,8 +24,8 @@ dependencies:
   share_plus: ^10.1.4
   flutter_tts: ^4.2.0
   image: ^4.2.0
-  aehtra_core:
-    path: ../../packages/aehtra_core
+  surrexi_core:
+    path: ../../packages/surrexi_core
 dev_dependencies:
   flutter_test:
     sdk: flutter

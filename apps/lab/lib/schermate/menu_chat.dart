@@ -1,4 +1,4 @@
-import 'package:aehtra_core/aehtra_core.dart';
+import 'package:surrexi_core/surrexi_core.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import '../servizi/impostazioni.dart';
@@ -45,13 +45,13 @@ Future<void> condividiTesto(BuildContext context, String testo, {String? oggetto
 /// Storico delle conversazioni: si apre scorrendo dal bordo sinistro o dal
 /// menu. Ricerca per parola, archivio, esporta e cancella (con conferma).
 class StoricoChat extends StatefulWidget {
-  final Aehtra aehtra;
+  final Surrexi surrexi;
   final String apertaId;
   final void Function(Conversazione c) onApri;
   final VoidCallback onNuova;
   final void Function(String id) onEliminata;
   const StoricoChat(
-      {super.key, required this.aehtra, required this.apertaId, required this.onApri, required this.onNuova, required this.onEliminata});
+      {super.key, required this.surrexi, required this.apertaId, required this.onApri, required this.onNuova, required this.onEliminata});
   @override
   State<StoricoChat> createState() => _StoricoChatState();
 }
@@ -66,7 +66,7 @@ class _StoricoChatState extends State<StoricoChat> {
     super.dispose();
   }
 
-  Conversazioni get _c => widget.aehtra.conversazioni;
+  Conversazioni get _c => widget.surrexi.conversazioni;
 
   List<Conversazione> get _lista {
     final q = _cerca.text.trim();
@@ -208,7 +208,7 @@ class _StoricoChatState extends State<StoricoChat> {
 /// pannello dal basso. La chat resta sotto, in primo piano.
 Future<void> apriMenuChat(
   BuildContext context, {
-  required Aehtra aehtra,
+  required Surrexi surrexi,
   required Impostazioni imp,
   required bool admin,
   required bool voceDisponibile,
@@ -241,7 +241,7 @@ Future<void> apriMenuChat(
             padding: const EdgeInsets.fromLTRB(20, 10, 20, 2),
             child: Text(n.toUpperCase(), style: TextStyle(color: t.testo3, fontSize: 11.5, letterSpacing: .8, fontWeight: FontWeight.w600)),
           );
-      final nome = aehtra.modello.nomeUtente;
+      final nome = surrexi.modello.nomeUtente;
       return ConIndietro(tasto: false, child: SafeArea(
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -253,7 +253,7 @@ Future<void> apriMenuChat(
                 secondary: Icon(Icons.science_outlined, color: t.testo2),
                 title: Text('Modalità prova', style: TextStyle(color: t.testo)),
                 subtitle: Text('Le risposte non vanno nei feedback e la chat non si salva', style: TextStyle(color: t.testo3, fontSize: 12)),
-                value: aehtra.prova,
+                value: surrexi.prova,
                 onChanged: (v) => Navigator.pop(s, v ? 'prova-on' : 'prova-off'),
               ),
             ],
@@ -296,7 +296,7 @@ Future<void> apriMenuChat(
       pannelloAdmin();
     case 'prova-on':
     case 'prova-off':
-      aehtra.prova = scelta == 'prova-on';
+      surrexi.prova = scelta == 'prova-on';
       cambiato();
     case 'novita':
       await mostraNovita(context, imp, admin: admin);
@@ -310,7 +310,7 @@ Future<void> apriMenuChat(
                 data: Theme.of(context),
                 child: _PaginaImpostazioni(
                   quale: scelta,
-                  aehtra: aehtra,
+                  surrexi: surrexi,
                   imp: imp,
                   voceDisponibile: voceDisponibile,
                   voceAttiva: voceAttiva,
@@ -324,7 +324,7 @@ Future<void> apriMenuChat(
 
 class _PaginaImpostazioni extends StatefulWidget {
   final String quale;
-  final Aehtra aehtra;
+  final Surrexi surrexi;
   final Impostazioni imp;
   final bool voceDisponibile;
   final bool voceAttiva;
@@ -332,7 +332,7 @@ class _PaginaImpostazioni extends StatefulWidget {
   final VoidCallback cambiato;
   const _PaginaImpostazioni(
       {required this.quale,
-      required this.aehtra,
+      required this.surrexi,
       required this.imp,
       required this.voceDisponibile,
       required this.voceAttiva,
@@ -345,7 +345,7 @@ class _PaginaImpostazioni extends StatefulWidget {
 class _PaginaImpostazioniState extends State<_PaginaImpostazioni> {
   late bool _voce = widget.voceAttiva;
 
-  Stile get _s => widget.aehtra.stile;
+  Stile get _s => widget.surrexi.stile;
 
   Widget _scelta(String titolo, Map<String, String> opzioni, String attuale, Future<void> Function(String) imposta) {
     final t = Tinte.di(context);
@@ -428,7 +428,7 @@ class _PaginaImpostazioniState extends State<_PaginaImpostazioni> {
   }
 
   List<Widget> _dati() {
-    final a = widget.aehtra;
+    final a = widget.surrexi;
     final c = a.conversazioni;
     final kb = (c.dimensione / 1024).toStringAsFixed(1);
     final t = Tinte.di(context);

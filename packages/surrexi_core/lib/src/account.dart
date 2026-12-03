@@ -39,7 +39,7 @@ Future<EsitoAccount> registratiOAccedi(
   String? recupero,
 }) async {
   try {
-    final r = await server.post('/api/aehtra/account', {
+    final r = await server.post('/api/surrexi/account', {
       'azione': azione,
       'nome': nome,
       'password': password,
@@ -72,7 +72,7 @@ Future<EsitoAccount> registratiOAccedi(
 Future<void> esciAccount(Server server, String sessione) async {
   if (sessione.isEmpty) return;
   try {
-    await server.post('/api/aehtra/account-esci', {'sessione': sessione});
+    await server.post('/api/surrexi/account-esci', {'sessione': sessione});
   } catch (_) {
     // Il logout locale prosegue comunque: la sessione scade da sola (vedi
     // SESSIONE_AEHTRA_TTL_MS sul server) anche se questa chiamata fallisce.

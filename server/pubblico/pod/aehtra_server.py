@@ -123,7 +123,7 @@ def _avvia_vllm():
     quota = os.environ.get("AEHTRA_VLLM_MEMORIA", "0.7")  # il resto della GPU resta alla voce (il modello da solo occupa ~9,4 GB)
     cmd = [
         VLLM_PY, "-m", "vllm.entrypoints.openai.api_server",
-        "--model", VLLM_MODELLO, "--served-model-name", "aehtra",
+        "--model", VLLM_MODELLO, "--served-model-name", "surrexi", "aehtra",
         "--host", "127.0.0.1", "--port", str(VLLM_PORTA),
         "--gpu-memory-utilization", quota, "--max-model-len", os.environ.get("AEHTRA_VLLM_CONTESTO", "8192"),
         "--limit-mm-per-prompt", '{"image": 0, "video": 0}',
@@ -326,7 +326,7 @@ def _chat_vllm(msgs, req):
     """Passa la domanda a vLLM (API compatibile OpenAI): stesso formato di
     risposta, sia intera sia in streaming."""
     corpo = json.dumps({
-        "model": "aehtra",
+        "model": "surrexi",
         "messages": msgs,
         "max_tokens": min(int(req.max_tokens or 300), int(os.environ.get("MAX_TOKENS", "8000"))),
         "temperature": max(req.temperature or 0.7, 0.0),
@@ -359,7 +359,7 @@ def _chat_vllm(msgs, req):
     with urllib.request.urlopen(rq, timeout=300) as r:
         j = json.loads(r.read())
     testo = ((j.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-    return {"choices": [{"message": {"role": "assistant", "content": testo.strip()}}], "created": int(time.time()), "model": "aehtra"}
+    return {"choices": [{"message": {"role": "assistant", "content": testo.strip()}}], "created": int(time.time()), "model": "surrexi"}
 
 
 def _fine_turno(tok):
@@ -589,7 +589,7 @@ def _rispondi(req: RichiestaChat, adattatore=None):
     return {
         "choices": [{"message": {"role": "assistant", "content": risposta}}],
         "created": int(time.time()),
-        "model": "aehtra",
+        "model": "surrexi",
     }
 
 

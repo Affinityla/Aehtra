@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:aehtra_core/aehtra_core.dart';
+import 'package:surrexi_core/surrexi_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -18,17 +18,17 @@ import '../servizi/senza_chiavi.dart';
 /// schermate/account.dart). Diviso in schede (Pod, Addestramento, Sicurezza,
 /// Utenti) invece di un unico elenco lunghissimo, perché con tutte le voci
 /// aggiunte nel tempo uno scroll solo era diventato confusionario.
-Future<void> apriAdmin(BuildContext context, Aehtra aehtra) => showModalBottomSheet<void>(
+Future<void> apriAdmin(BuildContext context, Surrexi surrexi) => showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       // sfondo trasparente: il tasto «Indietro» finirebbe fuori dal pannello (c'è già «Chiudi»), resta il gesto
-      builder: (_) => ConIndietro(tasto: false, child: _Admin(aehtra)),
+      builder: (_) => ConIndietro(tasto: false, child: _Admin(surrexi)),
     );
 
 class _Admin extends StatefulWidget {
-  final Aehtra aehtra;
-  const _Admin(this.aehtra);
+  final Surrexi surrexi;
+  const _Admin(this.surrexi);
   @override
   State<_Admin> createState() => _AdminState();
 }
@@ -51,7 +51,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   void initState() {
     super.initState();
     _tab = TabController(length: 4, vsync: this);
-    _chiaro = widget.aehtra.archivio.leggi(_kTema) == '1';
+    _chiaro = widget.surrexi.archivio.leggi(_kTema) == '1';
     _cercaCtl.addListener(() => setState(() => _query = _cercaCtl.text.trim().toLowerCase()));
     _carica();
     // Si aggiorna da solo ogni minuto mentre è aperto (stato, costi, spazio).
@@ -91,7 +91,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
 
   Future<void> _cambiaTema() async {
     setState(() => _chiaro = !_chiaro);
-    await widget.aehtra.archivio.scrivi(_kTema, _chiaro ? '1' : '0');
+    await widget.surrexi.archivio.scrivi(_kTema, _chiaro ? '1' : '0');
   }
 
   Future<void> _carica({bool silenzioso = false}) async {
@@ -101,7 +101,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         _errore = null;
       });
     }
-    final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
+    final chiave = widget.surrexi.archivio.leggi('pod-chiave-admin') ?? '';
     if (chiave.isEmpty) {
       setState(() {
         _carico = false;
@@ -112,12 +112,12 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     // 2/12/2026: il riepilogo può metterci molto mentre il pod si avvia o RunPod risponde piano.
     // Se non arriva, il pannello si apre lo stesso (pod, file, saldo si caricano a parte)
     // e in cima si vede il motivo vero, non un generico «connessione non riuscita».
-    final base = widget.aehtra.modello.serverBase;
+    final base = widget.surrexi.modello.serverBase;
     String? problema;
     try {
       final r = await _http
-          .get(Uri.parse('$base/api/aehtra/admin?k=${Uri.encodeComponent(chiave)}'),
-              headers: {'x-aehtra-dispositivo': await Dispositivo.intestazione()})
+          .get(Uri.parse('$base/api/surrexi/admin?k=${Uri.encodeComponent(chiave)}'),
+              headers: {'x-surrexi-dispositivo': await Dispositivo.intestazione()})
           .timeout(const Duration(seconds: 60));
       final testo = utf8.decode(r.bodyBytes);
       Map<String, dynamic>? j;
@@ -159,8 +159,8 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   /// Elenco dei pod dell'account RunPod (nome, stato, GPU, VRAM, RAM): i
   /// disponibili arrivano già per primi dal server.
   Future<void> _caricaPod() async {
-    final j = await _getAdmin('/api/aehtra/pod-elenco');
-    final saldo = await _getAdmin('/api/aehtra/pod-saldo');
+    final j = await _getAdmin('/api/surrexi/pod-elenco');
+    final saldo = await _getAdmin('/api/surrexi/pod-saldo');
     if (!mounted) return;
     if (saldo.containsKey('saldo')) _saldo = saldo;
     final lista = (j['pods'] as List?)?.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
@@ -188,7 +188,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
           .timeout(const Duration(seconds: 15));
       final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
       final eventi = (j['eventi'] as List?) ?? const [];
-      final soloAehtra = eventi
+      final soloSurrexi = eventi
           .whereType<Map>()
           .where((e) => const {'chat', 'conferma', 'correzione'}.contains(e['tipo']))
           .toList()
@@ -196,7 +196,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
           .take(20)
           .toList();
       if (!mounted) return;
-      setState(() => _feedback = soloAehtra);
+      setState(() => _feedback = soloSurrexi);
     } catch (_) {
       // Niente di grave: il resto del pannello resta comunque utilizzabile.
     }
@@ -205,14 +205,14 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   /// Correzioni e conferme della chat in attesa di OK: diventano esempi di
   /// addestramento solo se le approvi (scheda Addestramento).
   Future<void> _caricaDaApprovare() async {
-    final j = await _getAdmin('/api/aehtra/feedback-da-approvare');
+    final j = await _getAdmin('/api/surrexi/feedback-da-approvare');
     if (!mounted) return;
     setState(() => _daApprovare = (j['eventi'] as List?) ?? const []);
   }
 
   /// File e foto mandati a Surrexi (da tutti gli utenti), con il tasto Elimina.
   Future<void> _caricaFile() async {
-    final j = await _getAdmin('/api/aehtra/file-elenco');
+    final j = await _getAdmin('/api/surrexi/file-elenco');
     if (!mounted) return;
     setState(() => _file = (j['file'] as List?) ?? const []);
   }
@@ -230,7 +230,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       ),
     );
     if (ok != true) return;
-    if (await _postAdmin('/api/aehtra/file-elimina', {'id': f['id']})) await _caricaFile();
+    if (await _postAdmin('/api/surrexi/file-elimina', {'id': f['id']})) await _caricaFile();
   }
 
   Widget _fileRiga(Map f) {
@@ -248,7 +248,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   }
 
   Future<void> _valutaFeedback(Map e, String azione, {String? testo}) async {
-    final ok = await _postAdmin('/api/aehtra/feedback-approva', {
+    final ok = await _postAdmin('/api/surrexi/feedback-approva', {
       'id': e['id'],
       'azione': azione,
       if (testo != null) 'testo': testo,
@@ -298,11 +298,11 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   /// un avviso in basso se no. Usato per tutte le azioni del pannello che
   /// scrivono qualcosa (chiavi, manutenzione, riaddestramento forzato...).
   Future<bool> _postAdmin(String percorso, [Map<String, dynamic>? corpo]) async {
-    final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
+    final chiave = widget.surrexi.archivio.leggi('pod-chiave-admin') ?? '';
     if (chiave.isEmpty) return false;
     try {
-      final base = widget.aehtra.modello.serverBase;
-      final chi = Uri.encodeComponent(widget.aehtra.modello.nomeUtente);
+      final base = widget.surrexi.modello.serverBase;
+      final chi = Uri.encodeComponent(widget.surrexi.modello.nomeUtente);
       await _http
           .post(
             Uri.parse('$base$percorso?k=${Uri.encodeComponent(chiave)}&chi=$chi'),
@@ -323,10 +323,10 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   /// Chiamata GET generica verso una rotta admin (protetta dalla chiave),
   /// con parametri facoltativi. Usata per la scheda del singolo utente.
   Future<Map<String, dynamic>> _getAdmin(String percorso, [Map<String, String>? parametri]) async {
-    final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
+    final chiave = widget.surrexi.archivio.leggi('pod-chiave-admin') ?? '';
     if (chiave.isEmpty) return const {};
     try {
-      final base = widget.aehtra.modello.serverBase;
+      final base = widget.surrexi.modello.serverBase;
       final u = Uri.parse('$base$percorso').replace(queryParameters: {
         'k': chiave,
         ...?parametri,
@@ -343,7 +343,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   /// state create o ruotate: non genera davvero nuove chiavi, va fatto a
   /// mano dalla console del fornitore (RunPod non offre un'API per crearle).
   Future<void> _azioneChiave(Map<String, dynamic> corpo) async {
-    if (await _postAdmin('/api/aehtra/chiavi', corpo)) await _carica();
+    if (await _postAdmin('/api/surrexi/chiavi', corpo)) await _carica();
   }
 
   /// "Avvia riaddestramento ora": accende l'interruttore che il pod legge e
@@ -351,7 +351,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   /// 2 ore e la soglia minima di esempi — ma solo se c'è almeno un esempio
   /// in coda, altrimenti non succede nulla al prossimo giro del pod.
   Future<void> _forzaRiaddestramento() async {
-    final ok = await _postAdmin('/api/aehtra/forza-riaddestramento');
+    final ok = await _postAdmin('/api/surrexi/forza-riaddestramento');
     if (!mounted) return;
     if (ok) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -364,7 +364,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   /// scrive a Surrexi in chat vede questo messaggio invece dell'errore
   /// secco, e il pod non viene svegliato automaticamente.
   Future<void> _salvaManutenzione(String messaggio) async {
-    if (await _postAdmin('/api/aehtra/manutenzione', {'messaggio': messaggio})) await _carica();
+    if (await _postAdmin('/api/surrexi/manutenzione', {'messaggio': messaggio})) await _carica();
   }
 
   Future<void> _dialogoManutenzione(String attuale) async {
@@ -467,7 +467,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   /// mano. Chiede conferma; se sul pod è in corso un addestramento il server
   /// rifiuta e l'app chiede una seconda conferma prima di forzare.
   Future<void> _riavviaPod({bool forza = false}) async {
-    final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
+    final chiave = widget.surrexi.archivio.leggi('pod-chiave-admin') ?? '';
     if (chiave.isEmpty) return;
     final conferma = await showDialog<bool>(
       context: context,
@@ -494,10 +494,10 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     String messaggio;
     var daForzare = false;
     try {
-      final base = widget.aehtra.modello.serverBase;
-      final chi = Uri.encodeComponent(widget.aehtra.modello.nomeUtente);
+      final base = widget.surrexi.modello.serverBase;
+      final chi = Uri.encodeComponent(widget.surrexi.modello.nomeUtente);
       final r = await _http
-          .post(Uri.parse('$base/api/aehtra/pod-riavvia?k=${Uri.encodeComponent(chiave)}&chi=$chi${forza ? '&forza=1' : ''}'))
+          .post(Uri.parse('$base/api/surrexi/pod-riavvia?k=${Uri.encodeComponent(chiave)}&chi=$chi${forza ? '&forza=1' : ''}'))
           .timeout(const Duration(seconds: 20));
       Map<String, dynamic> j;
       try {
@@ -572,10 +572,10 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     if (ok != true || !mounted) return;
     String esito;
     try {
-      final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
+      final chiave = widget.surrexi.archivio.leggi('pod-chiave-admin') ?? '';
       final r = await _http
           .post(
-            Uri.parse('${widget.aehtra.modello.serverBase}/api/aehtra/piano-imposta?k=${Uri.encodeComponent(chiave)}&chi=${Uri.encodeComponent(widget.aehtra.modello.nomeUtente)}'),
+            Uri.parse('${widget.surrexi.modello.serverBase}/api/surrexi/piano-imposta?k=${Uri.encodeComponent(chiave)}&chi=${Uri.encodeComponent(widget.surrexi.modello.nomeUtente)}'),
             headers: const {'content-type': 'application/json'},
             body: jsonEncode(corpo),
           )
@@ -589,7 +589,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   }
 
   Future<void> _vediAbbonati() async {
-    final j = await _getAdmin('/api/aehtra/piani-elenco');
+    final j = await _getAdmin('/api/surrexi/piani-elenco');
     final lista = ((j['abbonati'] as List?) ?? const []).whereType<Map>().toList();
     if (!mounted) return;
     await showDialog<void>(
@@ -639,7 +639,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       ),
     );
     if (conferma != true) return;
-    final ok = await _postAdmin('/api/aehtra/revoca-chiave');
+    final ok = await _postAdmin('/api/surrexi/revoca-chiave');
     if (!mounted) return;
     if (ok) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -679,7 +679,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       ),
     );
     if (risultato != true || messaggio.text.trim().isEmpty) return;
-    final ok = await _postAdmin('/api/aehtra/broadcast', {'titolo': titolo.text.trim(), 'messaggio': messaggio.text.trim()});
+    final ok = await _postAdmin('/api/surrexi/broadcast', {'titolo': titolo.text.trim(), 'messaggio': messaggio.text.trim()});
     if (!mounted) return;
     if (ok) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Messaggio mandato a chi ha le notifiche attive.')));
@@ -734,11 +734,11 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Serve una domanda e almeno 2 opzioni.')));
       return;
     }
-    if (await _postAdmin('/api/aehtra/sondaggio', {'domanda': domanda.text.trim(), 'opzioni': elenco})) await _carica();
+    if (await _postAdmin('/api/surrexi/sondaggio', {'domanda': domanda.text.trim(), 'opzioni': elenco})) await _carica();
   }
 
   Future<void> _chiudiSondaggio() async {
-    if (await _postAdmin('/api/aehtra/sondaggio', {'azione': 'chiudi'})) await _carica();
+    if (await _postAdmin('/api/surrexi/sondaggio', {'azione': 'chiudi'})) await _carica();
   }
 
   /// Scheda del singolo utente: quante volte ha scritto a Surrexi e quante
@@ -755,7 +755,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         content: SizedBox(
           width: 280,
           child: FutureBuilder<Map<String, dynamic>>(
-            future: _getAdmin('/api/aehtra/utente-dettaglio', {'nome': nome}),
+            future: _getAdmin('/api/surrexi/utente-dettaglio', {'nome': nome}),
             builder: (ctx, snap) {
               if (!snap.hasData) {
                 return const SizedBox(height: 70, child: Center(child: CircularProgressIndicator()));
@@ -854,9 +854,9 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     );
     testo.dispose();
     if (risultato == null) return;
-    if (await _postAdmin('/api/aehtra/feedback-tag', {'id': id, 'tag': risultato})) {
-      final base = widget.aehtra.modello.serverBase;
-      final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
+    if (await _postAdmin('/api/surrexi/feedback-tag', {'id': id, 'tag': risultato})) {
+      final base = widget.surrexi.modello.serverBase;
+      final chiave = widget.surrexi.archivio.leggi('pod-chiave-admin') ?? '';
       await _caricaFeedback(base, chiave);
     }
   }
@@ -865,10 +865,10 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   /// JSONL (idea "export dei dati di training"): deve passare dal browser,
   /// non da una chiamata dentro l'app, per attivare il download del telefono.
   Future<void> _esportaTraining() async {
-    final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
+    final chiave = widget.surrexi.archivio.leggi('pod-chiave-admin') ?? '';
     if (chiave.isEmpty) return;
-    final base = widget.aehtra.modello.serverBase;
-    final u = Uri.parse('$base/api/aehtra/export-training?k=${Uri.encodeComponent(chiave)}');
+    final base = widget.surrexi.modello.serverBase;
+    final u = Uri.parse('$base/api/surrexi/export-training?k=${Uri.encodeComponent(chiave)}');
     final ok = await launchUrl(u, mode: LaunchMode.externalApplication);
     if (!ok && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1199,10 +1199,10 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   /// Tocca un pod per sceglierlo: da quel momento Surrexi usa lui (le prossime accensioni partono da lui).
   /// POST admin che restituisce anche la risposta del server (stato e JSON).
   Future<(int, Map<String, dynamic>)> _postAdminJson(String percorso, Map<String, dynamic> corpo) async {
-    final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
+    final chiave = widget.surrexi.archivio.leggi('pod-chiave-admin') ?? '';
     if (chiave.isEmpty) return (0, <String, dynamic>{'errore': 'Manca la chiave admin.'});
     try {
-      final base = widget.aehtra.modello.serverBase;
+      final base = widget.surrexi.modello.serverBase;
       final r = await _http
           .post(Uri.parse('$base$percorso?k=${Uri.encodeComponent(chiave)}'),
               headers: const {'content-type': 'application/json'}, body: jsonEncode(corpo))
@@ -1231,7 +1231,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       _avviso('Serve almeno un pod esistente da cui copiare le impostazioni.');
       return;
     }
-    final j = await _getAdmin('/api/aehtra/pod-offerte');
+    final j = await _getAdmin('/api/surrexi/pod-offerte');
     final gpu = (j['gpu'] as List?)?.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
     if (!mounted) return;
     if (gpu == null) {
@@ -1304,7 +1304,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     );
     if (ok != true || !mounted) return;
     _avviso('Chiedo il pod a RunPod…');
-    final (stato, r) = await _postAdminJson('/api/aehtra/pod-crea', {'gpu': scelta['id'], 'copiaDa': modello['id']});
+    final (stato, r) = await _postAdminJson('/api/surrexi/pod-crea', {'gpu': scelta['id'], 'copiaDa': modello['id']});
     if (stato == 200 && r['ok'] == true) {
       _avviso('Pod «${(r['pod'] as Map?)?['nome'] ?? ''}» creato. ${r['nota'] ?? ''}');
     } else {
@@ -1381,7 +1381,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       ),
     );
     if (ok != true || !mounted) return;
-    final (stato, r) = await _postAdminJson('/api/aehtra/pod-elimina', {'id': p['id'], 'conferma': ctl.text.trim()});
+    final (stato, r) = await _postAdminJson('/api/surrexi/pod-elimina', {'id': p['id'], 'conferma': ctl.text.trim()});
     _avviso(stato == 200 && r['ok'] == true ? 'Pod «$nome» eliminato.' : ((r['errore'] as String?) ?? 'Non riuscito (errore $stato).'));
     await _caricaPod();
   }
@@ -1436,7 +1436,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
       ]);
 
   Future<void> _scegliPod(Map<String, dynamic> p) async {
-    final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
+    final chiave = widget.surrexi.archivio.leggi('pod-chiave-admin') ?? '';
     if (chiave.isEmpty || p['inUso'] == true) return;
     final conferma = await showDialog<bool>(
       context: context,
@@ -1457,10 +1457,10 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     if (conferma != true || !mounted) return;
     String messaggio;
     try {
-      final base = widget.aehtra.modello.serverBase;
-      final chi = Uri.encodeComponent(widget.aehtra.modello.nomeUtente);
+      final base = widget.surrexi.modello.serverBase;
+      final chi = Uri.encodeComponent(widget.surrexi.modello.nomeUtente);
       final r = await _http
-          .post(Uri.parse('$base/api/aehtra/pod-scegli?k=${Uri.encodeComponent(chiave)}&chi=$chi&id=${Uri.encodeComponent('${p['id']}')}'))
+          .post(Uri.parse('$base/api/surrexi/pod-scegli?k=${Uri.encodeComponent(chiave)}&chi=$chi&id=${Uri.encodeComponent('${p['id']}')}'))
           .timeout(const Duration(seconds: 20));
       Map<String, dynamic> j;
       try {
@@ -1738,7 +1738,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
           title: Text('Carattere e voce di Surrexi', style: TextStyle(color: _cTesto, fontSize: 14)),
           subtitle: Text('Come risponde e come suona', style: TextStyle(color: _cTesto60, fontSize: 12)),
           trailing: Icon(Icons.chevron_right, color: _cTesto38),
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PersonalitaPage(aehtra: widget.aehtra))),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PersonalitaPage(surrexi: widget.surrexi))),
         ),
       ];
 
@@ -1752,7 +1752,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     final confronto = addestramento?['confrontoRiaddestramento'] as Map<String, dynamic>?;
     return ListView(children: [
       // 1/12/2026: file d'addestramento dall'app, «Addestra adesso» e avanzamento in diretta
-      PannelloFileAddestramento(aehtra: widget.aehtra),
+      PannelloFileAddestramento(surrexi: widget.surrexi),
       ..._sezioneAethra(),
       _titolo('Azioni dirette'),
       Align(
@@ -1767,7 +1767,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         alignment: Alignment.centerLeft,
         child: OutlinedButton.icon(
           icon: const Icon(Icons.tune, size: 16),
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CalibraAffinita(aehtra: widget.aehtra))),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CalibraAffinita(surrexi: widget.surrexi))),
           label: const Text('Calibra le affinità (vota le coppie)', style: TextStyle(fontSize: 12)),
         ),
       ),
@@ -2169,8 +2169,8 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
 /// Calibrazione dei pesi delle cinque affinità (1/12/2026): l'admin vota da 0 a
 /// 100 quanto sono vicine due parole; con i voti si ricalcolano i pesi del totale.
 class CalibraAffinita extends StatefulWidget {
-  final Aehtra aehtra;
-  const CalibraAffinita({super.key, required this.aehtra});
+  final Surrexi surrexi;
+  const CalibraAffinita({super.key, required this.surrexi});
   @override
   State<CalibraAffinita> createState() => _CalibraAffinitaState();
 }
@@ -2196,8 +2196,8 @@ class _CalibraAffinitaState extends State<CalibraAffinita> {
   }
 
   Uri _url() {
-    final chiave = widget.aehtra.archivio.leggi('pod-chiave-admin') ?? '';
-    return Uri.parse('${widget.aehtra.modello.serverBase}/api/aehtra/calibra').replace(queryParameters: {'k': chiave});
+    final chiave = widget.surrexi.archivio.leggi('pod-chiave-admin') ?? '';
+    return Uri.parse('${widget.surrexi.modello.serverBase}/api/surrexi/calibra').replace(queryParameters: {'k': chiave});
   }
 
   Future<void> _carica() async {

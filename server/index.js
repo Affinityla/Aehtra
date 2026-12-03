@@ -1,3 +1,4 @@
+import { archivioSurrexi } from "./archivio.js";
 // Server di Surrexi: vedi wrangler.jsonc.
 // I file in pubblico/ (gli script del pod) li serve Cloudflare prima di arrivare qui.
 import { WorkerEntrypoint } from "cloudflare:workers";
@@ -36,7 +37,7 @@ export class RunPod extends WorkerEntrypoint {
 // Pod e costi (2/12/2026): il gioco chiede qui accensioni, storico, tariffa, notifiche e indirizzo del pod.
 export class Pod extends WorkerEntrypoint {
   async rotta(percorso, metodo, cerca, corpo) {
-    const r = await this.env.DATI.get(this.env.DATI.idFromName("aethra")).rottaPod(String(percorso), String(metodo || "GET"), String(cerca || ""), corpo == null ? null : String(corpo));
+    const r = await archivioSurrexi(this.env).rottaPod(String(percorso), String(metodo || "GET"), String(cerca || ""), corpo == null ? null : String(corpo));
     return { status: r.status, tipo: r.headers.get("content-type") || "application/json", corpo: await r.text() };
   }
 }
@@ -50,7 +51,7 @@ export default {
     // Rotte già spostate qui (archivio di Surrexi). La prima volta si copiano i dati dal gioco.
     const gruppo = gruppoDi(u.pathname);
     if (gruppo && env.DATI && env.VERIFICA) {
-      const dati = env.DATI.get(env.DATI.idFromName("aethra"));
+      const dati = archivioSurrexi(env);
       const corpo = req.method === "POST" ? await req.text() : null;
       try {
         await dati.assicura(gruppo);
@@ -66,10 +67,10 @@ export default {
     // Comprare ed eliminare pod (2/12/2026): solo admin, con la chiave RunPod che sta qui.
     if (rottaGestionePod(u.pathname)) return gestionePod(req, env, u.pathname);
     if (u.pathname === "/api/aethra-interno/diagnosi-pod") {
-      return Response.json(await env.DATI.get(env.DATI.idFromName("aethra")).diagnosiPod());
+      return Response.json(await archivioSurrexi(env).diagnosiPod());
     }
     if (u.pathname === "/api/aethra-interno/gruppi") {
-      return Response.json(await env.DATI.get(env.DATI.idFromName("aethra")).statoGruppi());
+      return Response.json(await archivioSurrexi(env).statoGruppi());
     }
     // Tutto il resto va al Worker del gioco, che oggi custodisce ancora i dati di Surrexi.
     // Si passa anche il paese di chi chiama, che il service binding non porta da solo.

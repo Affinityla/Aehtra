@@ -4,11 +4,11 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:aehtra_core/aehtra_core.dart';
+import 'package:surrexi_core/surrexi_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import '../main.dart' show aehtraGlobale;
+import '../main.dart' show surrexiGlobale;
 import '../servizi/avvio.dart';
 import '../servizi/impostazioni.dart';
 import '../servizi/lettore_file.dart';
@@ -43,7 +43,7 @@ class _ChatPageState extends State<ChatPage> {
   // spariva l'anteprima della foto, la casella di testo veniva ricreata e la
   // tastiera si chiudeva dopo ogni invio.
   final _chiaveBarra = GlobalKey();
-  Aehtra? _aehtra;
+  Surrexi? _surrexi;
   Impostazioni? _imp;
   bool _occupata = false;
   int _aggiornati = 0;
@@ -134,12 +134,12 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _avvia() async {
-    final a = await avviaAehtra();
-    aehtraGlobale = a;
+    final a = await avviaSurrexi();
+    surrexiGlobale = a;
     if (!mounted) return;
     final imp = Impostazioni(a.archivio);
     setState(() {
-      _aehtra = a;
+      _surrexi = a;
       _imp = imp;
       // La voce parte spenta: parla solo se chi usa l'app la accende.
       _voceAttiva = a.archivio.leggi('voce-attiva') == '1';
@@ -184,7 +184,7 @@ class _ChatPageState extends State<ChatPage> {
   /// Chiede al server se chi usa l'app è l'admin. Se il server dice di no, la
   /// chiave admin salvata sul telefono si cancella: pannello e pod spariscono.
   Future<void> _verificaAdmin() async {
-    final a = _aehtra;
+    final a = _surrexi;
     if (a == null) return;
     final p = await a.modello.piano();
     if (p == null) return; // server non raggiungibile: vale la chiave sul telefono
@@ -197,13 +197,13 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _apriPiano() async {
-    final a = _aehtra;
+    final a = _surrexi;
     if (a == null) return;
     await apriPiano(context, a);
   }
 
   Future<bool> _controllaModello({bool silenzioso = false}) async {
-    final a = _aehtra;
+    final a = _surrexi;
     if (a == null) return false;
     if (!silenzioso) setState(() => _statoModello = 'Mi collego…');
     final cronometro = Stopwatch()..start();
@@ -233,20 +233,20 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _apriCollegamento() async {
-    final a = _aehtra;
+    final a = _surrexi;
     if (a == null) return;
     await apriCollegamento(context, a.modello);
     if (mounted) _controllaModello();
   }
 
   Future<void> _apriPod() async {
-    final a = _aehtra;
+    final a = _surrexi;
     if (a == null) return;
     await apriPod(context, a);
   }
 
   Future<void> _apriAccount() async {
-    final a = _aehtra;
+    final a = _surrexi;
     if (a == null) return;
     final cambiato = await apriAccount(context, a);
     if (mounted && cambiato == true) {
@@ -256,7 +256,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _apriAdmin() async {
-    final a = _aehtra;
+    final a = _surrexi;
     if (a == null) return;
     await apriAdmin(context, a);
   }
@@ -272,7 +272,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _giusta(Msg x) async {
-    final a = _aehtra;
+    final a = _surrexi;
     if (a == null || x.domanda == null) return;
     _vibra('click');
     await a.conferma(x.domanda!, x.testo);
@@ -281,7 +281,7 @@ class _ChatPageState extends State<ChatPage> {
 
   /// Scrivi tu la risposta giusta: Surrexi la impara alla prossima accensione.
   Future<void> _correggi(Msg x) async {
-    final a = _aehtra;
+    final a = _surrexi;
     if (a == null || x.domanda == null) return;
     _vibra('click');
     final ctl = TextEditingController();
@@ -372,7 +372,7 @@ class _ChatPageState extends State<ChatPage> {
 
   /// Manda un messaggio. [lunghezza] forza la lunghezza solo per questa domanda.
   Future<void> _invia([String? testo, String? lunghezza]) async {
-    final a = _aehtra;
+    final a = _surrexi;
     if (a == null || _occupata) return;
     final foto = List<Uint8List>.from(_fotoInAttesa);
     var q = (testo ?? _ctl.text).trim();
@@ -416,7 +416,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _dopoRisposta(Risposta r, String domanda, bool parla) async {
-    final a = _aehtra;
+    final a = _surrexi;
     if (a == null) return;
     _timerPezzo?.cancel();
     _timerPezzo = null;
@@ -492,14 +492,14 @@ class _ChatPageState extends State<ChatPage> {
 
   /// Ferma la risposta che sta arrivando.
   void _ferma() {
-    _aehtra?.interrompi();
+    _surrexi?.interrompi();
     _lettore?.ferma();
     _vibra();
   }
 
   /// «Chiedi di nuovo»: rifà l'ultima domanda per un'altra risposta.
   Future<void> _rigenera(Msg x) async {
-    final a = _aehtra;
+    final a = _surrexi;
     if (a == null || _occupata || x.domanda == null) return;
     _vibra();
     setState(() {
@@ -525,7 +525,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _vota(Msg x, bool su) async {
-    final a = _aehtra;
+    final a = _surrexi;
     if (a == null || x.domanda == null) return;
     _vibra('click');
     if (x.voto == su) return;
@@ -538,7 +538,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _segnala(Msg x) async {
-    final a = _aehtra;
+    final a = _surrexi;
     if (a == null || x.domanda == null) return;
     final nota = TextEditingController();
     String? scelta;
@@ -585,7 +585,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _ascoltaRisposta(Msg x) async {
-    final a = _aehtra;
+    final a = _surrexi;
     if (a == null) return;
     if (a.modello.voceDisponibile && _lettore != null) {
       final errore = await _lettore!.leggi(x.testo);
@@ -621,7 +621,7 @@ class _ChatPageState extends State<ChatPage> {
   // ── Conversazioni ──
 
   Future<void> _salvaConversazione() async {
-    final a = _aehtra;
+    final a = _surrexi;
     final imp = _imp;
     if (a == null || imp == null || a.prova) return;
     final salvabili = _msgs.where((m) => !m.pensa && !m.inDiretta).toList();
@@ -639,7 +639,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _nuovaChat() {
-    final a = _aehtra;
+    final a = _surrexi;
     if (a == null) return;
     a.interrompi();
     a.nuovaChat();
@@ -657,7 +657,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _apriConversazione(Conversazione c) {
-    final a = _aehtra;
+    final a = _surrexi;
     if (a == null) return;
     a.interrompi();
     a.riprendi(c);
@@ -682,7 +682,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _cambiaVoce() async {
-    final a = _aehtra;
+    final a = _surrexi;
     if (a == null) return;
     setState(() => _voceAttiva = !_voceAttiva);
     if (!_voceAttiva) _lettore?.ferma();
@@ -690,12 +690,12 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _apriMenu() async {
-    final a = _aehtra;
+    final a = _surrexi;
     final imp = _imp;
     if (a == null || imp == null) return;
     await apriMenuChat(
       context,
-      aehtra: a,
+      surrexi: a,
       imp: imp,
       admin: _admin,
       voceDisponibile: a.modello.voceDisponibile,
@@ -798,7 +798,7 @@ class _ChatPageState extends State<ChatPage> {
   /// altro pannello admin, accensione del pod e comandi rapidi non compaiono.
   // 2/12/2026: basta la chiave sul telefono (ce l'ha solo l'admin, e il server la fa cancellare se non lo è più).
   // Prima serviva anche la verifica col server: senza rete all'avvio l'admin spariva e con lui stato ed errori.
-  bool get _admin => (_aehtra?.archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty;
+  bool get _admin => (_surrexi?.archivio.leggi('pod-chiave-admin') ?? '').isNotEmpty;
 
   Color get _coloreStato {
     final s = _statoModello ?? '';
@@ -827,22 +827,22 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   Widget build(BuildContext context) {
-    final m = _aehtra?.memoria;
+    final m = _surrexi?.memoria;
     final t = _t;
     final scala = _imp?.testo ?? 1.0;
     final ultimaRisposta = _msgs.lastIndexWhere((x) => !x.io && !x.pensa && !x.inDiretta);
     final vuota = _msgs.isEmpty;
     return Theme(
-      data: _chiaro ? temaChiaro : temaAehtra,
+      data: _chiaro ? temaChiaro : temaSurrexi,
       child: Scaffold(
       key: _chiaveScaffold,
       backgroundColor: t.sfondo,
       // Storico: si apre scorrendo dal bordo sinistro (anche a metà schermo).
       drawerEdgeDragWidth: 36,
-      drawer: _aehtra == null
+      drawer: _surrexi == null
           ? null
           : StoricoChat(
-              aehtra: _aehtra!,
+              surrexi: _surrexi!,
               apertaId: _conv?.id ?? '',
               onApri: _apriConversazione,
               onNuova: _nuovaChat,
@@ -882,7 +882,7 @@ class _ChatPageState extends State<ChatPage> {
               const SizedBox(width: 6),
               _iconaConnessione(),
             ],
-            if (_aehtra?.prova ?? false) ...[
+            if (_surrexi?.prova ?? false) ...[
               const SizedBox(width: 6),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
@@ -925,7 +925,7 @@ class _ChatPageState extends State<ChatPage> {
       body: SafeArea(
         bottom: false,
         child: Column(children: [
-          if (_aehtra != null) _SondaggioBanner(aehtra: _aehtra!),
+          if (_surrexi != null) _SondaggioBanner(surrexi: _surrexi!),
           Expanded(
             child: RepaintBoundary(
               child: ListView.builder(
@@ -1110,7 +1110,7 @@ class _ChatPageState extends State<ChatPage> {
         enabled: !_occupata,
         onSelected: (v) async {
           if (v == 'web') {
-            await _aehtra?.archivio.scrivi('ricerca-web', _ricercaWeb ? '0' : '1');
+            await _surrexi?.archivio.scrivi('ricerca-web', _ricercaWeb ? '0' : '1');
             if (mounted) setState(() {});
           } else if (v == 'file') {
             _scegliFile();
@@ -1158,7 +1158,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _scegliFile() async {
-    final a = _aehtra;
+    final a = _surrexi;
     if (a == null) return;
     try {
       final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: LettoreFile.estensioni, withData: true);
@@ -1252,14 +1252,14 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  bool get _ricercaWeb => (_aehtra?.archivio.leggi('ricerca-web') ?? '1') != '0';
+  bool get _ricercaWeb => (_surrexi?.archivio.leggi('ricerca-web') ?? '1') != '0';
 
   static const _limiteCaratteri = 4000;
   static const _nomiLunghezza = {'normale': 'Normale', 'breve': 'Breve', 'dettagliata': 'Dettagliata', 'una_frase': '1 frase'};
 
   /// Tasto accanto alla casella: cambia la lunghezza delle risposte con un tocco.
   Future<void> _cambiaLunghezza() async {
-    final s = _aehtra?.stile;
+    final s = _surrexi?.stile;
     if (s == null) return;
     const giro = ['normale', 'breve', 'dettagliata', 'una_frase'];
     final prossima = giro[(giro.indexOf(s.lunghezza) + 1) % giro.length];
@@ -1271,7 +1271,7 @@ class _ChatPageState extends State<ChatPage> {
   Widget _barraScrittura() {
     final t = _t;
     final n = _ctl.text.characters.length;
-    final lunghezza = _aehtra?.stile.lunghezza ?? 'normale';
+    final lunghezza = _surrexi?.stile.lunghezza ?? 'normale';
     return Container(
       color: t.sfondo,
       child: SafeArea(
@@ -1369,8 +1369,8 @@ class _ChatPageState extends State<ChatPage> {
 /// se l'admin ne ha aperto uno, compare qui sopra la chat finché non si
 /// vota (poi resta nascosto su questo telefono, vedi _votatoKey).
 class _SondaggioBanner extends StatefulWidget {
-  final Aehtra aehtra;
-  const _SondaggioBanner({required this.aehtra});
+  final Surrexi surrexi;
+  const _SondaggioBanner({required this.surrexi});
   @override
   State<_SondaggioBanner> createState() => _SondaggioBannerState();
 }
@@ -1396,15 +1396,15 @@ class _SondaggioBannerState extends State<_SondaggioBanner> {
 
   Future<void> _carica() async {
     try {
-      final base = widget.aehtra.modello.serverBase;
-      final r = await _http.get(Uri.parse('$base/api/aehtra/sondaggio-attivo')).timeout(const Duration(seconds: 10));
+      final base = widget.surrexi.modello.serverBase;
+      final r = await _http.get(Uri.parse('$base/api/surrexi/sondaggio-attivo')).timeout(const Duration(seconds: 10));
       final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
       final s = j['sondaggio'] as Map<String, dynamic>?;
       if (!mounted || s == null) return;
       final id = (s['id'] as num).toInt();
       setState(() {
         _sondaggio = s;
-        _votato = widget.aehtra.archivio.leggi(_votatoKey(id)) == '1';
+        _votato = widget.surrexi.archivio.leggi(_votatoKey(id)) == '1';
       });
     } catch (_) {
       // niente di grave: il banner resta semplicemente invisibile
@@ -1416,16 +1416,16 @@ class _SondaggioBannerState extends State<_SondaggioBanner> {
     if (s == null) return;
     final id = (s['id'] as num).toInt();
     try {
-      final base = widget.aehtra.modello.serverBase;
+      final base = widget.surrexi.modello.serverBase;
       await _http
           .post(
-            Uri.parse('$base/api/aehtra/sondaggio-vota'),
+            Uri.parse('$base/api/surrexi/sondaggio-vota'),
             headers: const {'content-type': 'application/json'},
-            body: jsonEncode({'dispositivo': widget.aehtra.feedback.dispositivo, 'opzione': opzione}),
+            body: jsonEncode({'dispositivo': widget.surrexi.feedback.dispositivo, 'opzione': opzione}),
           )
           .timeout(const Duration(seconds: 10));
     } catch (_) {}
-    await widget.aehtra.archivio.scrivi(_votatoKey(id), '1');
+    await widget.surrexi.archivio.scrivi(_votatoKey(id), '1');
     if (mounted) setState(() => _votato = true);
   }
 

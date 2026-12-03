@@ -2,9 +2,9 @@
 // Si lancia con: flutter test --update-goldens test/foto_test.dart
 import 'dart:convert';
 import 'dart:io';
-import 'package:aehtra/main.dart';
-import 'package:aehtra/tema.dart';
-import 'package:aehtra/servizi/impostazioni.dart';
+import 'package:surrexi/main.dart';
+import 'package:surrexi/tema.dart';
+import 'package:surrexi/servizi/impostazioni.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -83,7 +83,7 @@ void main() {
     Future<void> immagini() async {
       final ctx = tester.element(find.byType(Scaffold).first);
       await tester.runAsync(() async {
-        for (final p in [kImgSfondo, kImgAehtraViso, kImgPersonaggio('aehtra', 'parla')]) {
+        for (final p in [kImgSfondo, kImgSurrexiViso, kImgPersonaggio('surrexi', 'parla')]) {
           await precacheImage(AssetImage(p), ctx);
         }
       });
@@ -94,7 +94,7 @@ void main() {
         expectLater(find.byType(MaterialApp), matchesGoldenFile('foto/$nome.png'));
 
     await tester.runAsync(() async {
-      await tester.pumpWidget(const AehtraApp());
+      await tester.pumpWidget(const SurrexiApp());
       await Future<void>.delayed(const Duration(seconds: 2));
     });
     await tester.pump();

@@ -45,7 +45,7 @@ class Risposta {
 /// Il suo cervello è il modello servito sul server di Andrei. Se il server non
 /// risponde, se la cava da sola sul telefono con memoria e piccola rete.
 /// In futuro qui sotto lavoreranno anche bot e personaggi, guidati da lei.
-class Aehtra {
+class Surrexi {
   static const _maxStoria = 12;
 
   final Memoria memoria;
@@ -70,7 +70,7 @@ class Aehtra {
   int _domandeDopoFoto = 0;
   bool get haFotoRecenti => _fotoRecenti.isNotEmpty && _domandeDopoFoto < domandeConFoto;
 
-  Aehtra(
+  Surrexi(
       {required this.memoria,
       required this.modello,
       required this.contenuti,
@@ -79,10 +79,11 @@ class Aehtra {
       this.rete});
 
   /// Prepara Surrexi: [cartella] è dove tenere i file scaricati dal server.
-  static Future<Aehtra> avvia(
+  static Future<Surrexi> avvia(
       {required Archivio archivio, required Directory cartella, Server? server, http.Client? client}) async {
+    await migraArchivioSurrexi(archivio);
     final s = server ?? Server();
-    final a = Aehtra(
+    final a = Surrexi(
       memoria: Memoria(archivio),
       modello: Modello(archivio, client: client, serverBase: s.base),
       contenuti: Contenuti(cartella, archivio, s),
@@ -342,7 +343,7 @@ class Aehtra {
   /// Chiede a Surrexi una battuta nella voce di un personaggio (vedi personaggi.dart):
   /// lei resta la regista, ma la scrive nel suo tono. Non tocca la cronologia
   /// della chat principale. Registra la battuta nel feedback per il pannello
-  /// admin (idea "portare i personaggi dentro aehtra_core").
+  /// admin (idea "portare i personaggi dentro surrexi_core").
   ///
   /// Decisione di Andrei: i personaggi non devono MAI accendere il pod da
   /// soli. Se non risulta già acceso (controllo di sola lettura, in cache)

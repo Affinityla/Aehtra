@@ -1,3 +1,4 @@
+import { archivioSurrexi } from "./archivio.js";
 // Comprare ed eliminare pod dal pannello admin di Surrexi (2/12/2026).
 // Tutto passa da qui (server di Surrexi), perché la chiave RunPod sta solo qui. Solo admin.
 //   GET  /api/aehtra/pod-offerte          GPU che si possono noleggiare ora: VRAM, prezzo all'ora, disponibilità
@@ -127,7 +128,7 @@ async function crea(chiave, j) {
 async function podInUso(env) {
   const usati = new Set();
   try {
-    const dati = env.DATI.get(env.DATI.idFromName("aethra"));
+    const dati = archivioSurrexi(env);
     const pref = await (await dati.rottaPod("/api/aehtra/pod-preferito", "GET", "", null)).json();
     if (pref && pref.id) usati.add(pref.id);
     const url = await (await dati.rottaPod("/api/aehtra/pod", "GET", "", null)).json();

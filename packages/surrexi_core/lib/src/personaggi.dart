@@ -1,7 +1,7 @@
 import 'dart:math';
 
 /// Un personaggio che Surrexi, da regista invisibile, può far parlare quando
-/// serve (vedi claude/aehtra-regista-personaggi.md): lei resta sempre lei,
+/// serve (vedi claude/surrexi-regista-personaggi.md): lei resta sempre lei,
 /// loro sono voci diverse che usa per i commenti di gioco.
 ///
 /// Decisione di Andrei (30/11/2026): i personaggi non devono MAI svegliare il

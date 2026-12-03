@@ -1,5 +1,5 @@
 import 'dart:typed_data';
-import 'package:aehtra_core/aehtra_core.dart';
+import 'package:surrexi_core/surrexi_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../tema.dart';
