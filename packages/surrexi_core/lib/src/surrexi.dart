@@ -47,6 +47,7 @@ class Risposta {
 /// In futuro qui sotto lavoreranno anche bot e personaggi, guidati da lei.
 class Surrexi {
   static const _maxStoria = 12;
+  static int limiteFoto(String personalita) => personalita == 'surrexi2' ? 10 : 3;
 
   final Memoria memoria;
   final Modello modello;
@@ -124,7 +125,7 @@ class Surrexi {
   /// Risponde: prima il suo modello, se non è raggiungibile memoria e piccola rete.
   /// Con [onPezzo] la risposta del modello arriva man mano (streaming).
   ///
-  /// [foto]: data URL delle foto allegate a questa domanda (al massimo 3).
+  /// [foto]: data URL delle foto allegate a questa domanda (vedi [limiteFoto]).
   /// [lunghezza]: forza la lunghezza solo per questa domanda (per esempio
   /// «una_frase» dal tasto rapido), senza cambiare quella scelta nel menu.
   int _sessioneChat = 0;
@@ -138,7 +139,7 @@ class Surrexi {
     _leggiNome(q);
     var fotoDaMandare = const <String>[];
     if (foto.isNotEmpty) {
-      _fotoRecenti = foto.take(3).toList();
+      _fotoRecenti = foto.take(limiteFoto(personalita)).toList();
       _domandeDopoFoto = 0;
       fotoDaMandare = _fotoRecenti;
     } else if (haFotoRecenti) {
