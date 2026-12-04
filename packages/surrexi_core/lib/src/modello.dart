@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'archivio.dart';
 import 'personaggi.dart';
+import 'conversazioni.dart';
+import 'nota_contesto.dart';
 import 'server.dart';
 
 /// Un turno della conversazione.
@@ -255,8 +257,15 @@ class Modello {
   /// riceve il testo scritto finora a ogni nuovo pezzo, e il Future restituisce
   /// la risposta completa alla fine.
   Future<String> chiedi(List<Turno> storia,
-      {void Function(String testoFinora)? onPezzo, String stile = '', int maxToken = 400, String personalita = 'surrexi'}) async {
+      {void Function(String testoFinora)? onPezzo, String stile = '', int maxToken = 400, String personalita = 'surrexi', Conversazione? conversazione}) async {
     _interrotta = false;
+    if (personalita == 'surrexi2' && conversazione != null) {
+      try {
+        storia = NotaContesto.prepara(conversazione, storia);
+      } catch (_) {
+        // Un problema della memoria locale non deve interrompere lo streaming.
+      }
+    }
     final conFoto = storia.isNotEmpty && storia.last.io && storia.last.foto.isNotEmpty;
     // 1/12/2026: Surrexi conosce un nome solo se chi scrive glielo dice in chat
     // («mi chiamo…»); quel nome resta salvato solo su questo telefono.
@@ -271,7 +280,7 @@ class Modello {
       'personalita': personalita,
       'messages': [
         {'role': 'system', 'content': switch (personalita) { 'allusive' => 'Sei Allusive, guida agli enigmi e ai casi Detective.', 'surrexi2' => 'Sei Surrexi 2.0, basata su Qwen4.', _ => istruzioni }},
-        {'role': 'system', 'content': chiScrive},
+        if (personalita != 'surrexi2') {'role': 'system', 'content': chiScrive},
         // Tono, lunghezza, tipo e lingua scelti nel menu (vedi stile.dart).
         if (stile.isNotEmpty) {'role': 'system', 'content': stile},
         if (conFoto) {'role': 'system', 'content': istruzioniFoto},
@@ -303,10 +312,16 @@ class Modello {
     }
     if (onPezzo != null) return _chiediInStreaming(corpo, onPezzo);
     final r = await _http
-        .post(Uri.parse('$serverBase${_rottaChat(personalita)}'), headers: _intestazioniAutomatiche, body: corpo)
+        .post(Uri.parse('$serverBase${_rottaChat(personalita)}'), headers: _intestazioniChat(personalita), body: corpo)
         .timeout(const Duration(seconds: 60));
     _verificaPersonalita(personalita, r);
     return _leggiChat(r);
+  }
+
+  Map<String, String> _intestazioniChat(String modo) {
+    final headers = _intestazioniAutomatiche;
+    if (modo == 'surrexi2') headers.remove('x-surrexi-nome');
+    return headers;
   }
 
   String _rottaChat(String modo) =>
@@ -325,7 +340,7 @@ class Modello {
   Future<String> _chiediInStreaming(String corpoJson, void Function(String) onPezzo) async {
     final corpo = jsonDecode(corpoJson) as Map<String, dynamic>..['stream'] = true;
     final rq = http.Request('POST', Uri.parse('$serverBase${_rottaChat(corpo['personalita'] as String)}'))
-      ..headers.addAll(_intestazioniAutomatiche)
+      ..headers.addAll(_intestazioniChat(corpo['personalita'] as String))
       ..body = jsonEncode(corpo);
     final r = await _http.send(rq).timeout(const Duration(seconds: 60));
     _verificaPersonalita(corpo['personalita'] as String, r);

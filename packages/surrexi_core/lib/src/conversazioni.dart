@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 import 'archivio.dart';
+import 'nota_contesto.dart';
 
 String normalizzaPersonalitaChat(Object? valore) => switch (valore) {
   'allusive' => 'allusive',
@@ -46,6 +47,7 @@ class Conversazione {
   int aggiornata;
   final String personalita;
   bool archiviata;
+  NotaContesto nota = NotaContesto.vuota;
   final List<MessaggioSalvato> messaggi;
   Conversazione(this.id, this.titolo, this.creata, this.aggiornata, this.messaggi, {this.archiviata = false, this.personalita = 'surrexi'});
 
@@ -56,6 +58,7 @@ class Conversazione {
         'creata': creata,
         'aggiornata': aggiornata,
         if (archiviata) 'archiviata': true,
+        if (personalita == 'surrexi2' && nota.finoA > 0) 'notaContesto': nota.toJson(),
         'messaggi': messaggi.map((m) => m.toJson()).toList(),
       };
 
@@ -67,7 +70,9 @@ class Conversazione {
         [for (final m in (j['messaggi'] as List? ?? const [])) MessaggioSalvato.daJson(m as Map)],
         personalita: normalizzaPersonalitaChat(j['personalita']),
         archiviata: j['archiviata'] == true,
-      );
+      )..nota = j['personalita'] == 'surrexi2'
+          ? NotaContesto.daJson(j['notaContesto'], (j['messaggi'] as List?)?.length ?? 0)
+          : NotaContesto.vuota;
 
   /// La conversazione come testo semplice (per esportarla o condividerla).
   String comeTesto() {

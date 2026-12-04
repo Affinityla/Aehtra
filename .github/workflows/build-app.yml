@@ -1,7 +1,12 @@
 name: build-app
 # Dal 2/12/2026 le build partono da Codemagic (codemagic.yaml): qui solo a mano.
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      certificato:
+        description: Certificato PEM pubblico per la build privata di memoria
+        type: string
+        required: false
   push:
     branches: [fix/surrexi-parita-64]
 permissions:
@@ -18,7 +23,14 @@ jobs:
         run: |
           dart pub get
           dart analyze
-          dart test
+          SURREXI_TEST_PAYLOAD="$RUNNER_TEMP/contesto.json" dart test
+      - name: Verifica il payload Qwen4 senza contattare la produzione
+        if: github.ref_name == 'feature/surrexi-2-memoria'
+        run: |
+          git fetch --no-tags --depth=1 origin 6f1d01defc8a6c2932d87239423a19dd751128af
+          python3 -m venv "$RUNNER_TEMP/ctx-venv"
+          "$RUNNER_TEMP/ctx-venv/bin/pip" install --quiet fastapi pillow
+          "$RUNNER_TEMP/ctx-venv/bin/python" server/test/contesto/verifica.py "$RUNNER_TEMP/contesto.json"
       - name: Controllo dell'app Lab
         working-directory: apps/lab
         run: |
@@ -141,7 +153,21 @@ jobs:
           cp -R build/ios/iphoneos/Runner.app Payload/
           cp firebase/GoogleService-Info.plist Payload/Runner.app/GoogleService-Info.plist
           zip -qr Surrexi.ipa Payload
+      - name: Cifra la build per il destinatario
+        if: github.ref_name == 'feature/surrexi-2-memoria'
+        env:
+          CERTIFICATO: ${{ inputs.certificato }}
+        run: |
+          printf '%s\n' "$CERTIFICATO" > "$RUNNER_TEMP/destinatario.pem"
+          openssl smime -encrypt -aes256 -binary -outform DER -in Surrexi.ipa -out Surrexi.ipa.p7m "$RUNNER_TEMP/destinatario.pem"
       - uses: actions/upload-artifact@v4
+        if: github.ref_name == 'feature/surrexi-2-memoria'
+        with:
+          name: Surrexi-prova-cifrata
+          path: apps/lab/Surrexi.ipa.p7m
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        if: github.ref_name != 'feature/surrexi-2-memoria'
         with: { name: Surrexi-ipa, path: apps/lab/Surrexi.ipa }
       - name: Pubblica nelle Release
         if: github.ref == 'refs/heads/main'

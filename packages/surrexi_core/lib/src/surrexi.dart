@@ -132,11 +132,11 @@ class Surrexi {
   String personalita = 'surrexi';
 
   Future<Risposta> rispondi(String domanda,
-      {void Function(String testoFinora)? onPezzo, List<String> foto = const [], String? lunghezza}) async {
+      {void Function(String testoFinora)? onPezzo, List<String> foto = const [], String? lunghezza, Conversazione? conversazione}) async {
     final sessione = _sessioneChat;
     final q = domanda.trim();
     if (q.isEmpty) return const Risposta('', Fonte.nessuna);
-    _leggiNome(q);
+    if (personalita != 'surrexi2') _leggiNome(q);
     var fotoDaMandare = const <String>[];
     if (foto.isNotEmpty) {
       _fotoRecenti = foto.take(limiteFoto(personalita)).toList();
@@ -155,6 +155,7 @@ class Surrexi {
         final cronometro = Stopwatch()..start();
         final lung = lunghezza ?? stile.lunghezza;
         final a = await modello.chiedi(List.of(storia), personalita: personalita,
+            conversazione: prova ? null : conversazione,
             onPezzo: onPezzo,
             stile: stile.istruzione(lunghezzaForzata: lung),
             maxToken: switch (lung) { 'una_frase' => 120, 'breve' => 250, 'dettagliata' => 900, _ => 400 });
@@ -222,12 +223,12 @@ class Surrexi {
 
   /// Rifà l'ultima domanda per avere una risposta diversa («chiedi di nuovo»).
   /// Toglie dalla cronologia l'ultima domanda e la sua risposta, poi richiede.
-  Future<Risposta> rigenera(String domanda, {void Function(String testoFinora)? onPezzo}) async {
+  Future<Risposta> rigenera(String domanda, {void Function(String testoFinora)? onPezzo, Conversazione? conversazione}) async {
     if (storia.isNotEmpty && !storia.last.io) storia.removeLast();
     if (storia.isNotEmpty && storia.last.io && storia.last.testo == domanda.trim()) storia.removeLast();
     // la domanda rifatta riusa le stesse foto senza contare come domanda nuova
     if (_domandeDopoFoto > 0) _domandeDopoFoto--;
-    final r = await rispondi(domanda, onPezzo: onPezzo);
+    final r = await rispondi(domanda, onPezzo: onPezzo, conversazione: conversazione);
     if (!prova && personalita == 'surrexi' && r.fonte == Fonte.modello) {
       await feedback.aggiungi({'tipo': 'rigenera', 'domanda': senzaNome(domanda), 'risposta': senzaNome(r.testo)});
     }

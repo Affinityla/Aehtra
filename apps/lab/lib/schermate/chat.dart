@@ -458,6 +458,7 @@ class _ChatPageState extends State<ChatPage> {
     // ogni frase appena è conclusa.
     if (sessione != _sessione) return;
     final r = await a.rispondi(domandaModello,
+        conversazione: _conv,
         foto: [for (final f in foto) 'data:image/jpeg;base64,${base64Encode(f)}'],
         lunghezza: lunghezza,
         onPezzo: (finora) { if (sessione == _sessione) _onPezzo(finora, parla); });
@@ -501,7 +502,7 @@ class _ChatPageState extends State<ChatPage> {
     try {
       final risposta = await a.modello.chiedi(
         [for (final t in recenti) Turno(t.io, t.testo), Turno(true, invia)],
-        maxToken: 1200, personalita: modo,
+        maxToken: 1200, personalita: modo, conversazione: a.prova ? null : _conv,
       );
       if (!attiva()) return;
       final dati = DocumentiChat.leggi(risposta);
@@ -671,7 +672,7 @@ class _ChatPageState extends State<ChatPage> {
     });
     _giu();
     final sessione = _sessione;
-    final r = await a.rigenera(x.domanda!, onPezzo: (f) { if (sessione == _sessione) _onPezzo(f, false); });
+    final r = await a.rigenera(x.domanda!, conversazione: _conv, onPezzo: (f) { if (sessione == _sessione) _onPezzo(f, false); });
     if (sessione != _sessione) return;
     await _dopoRisposta(r, x.domanda!, false);
   }
@@ -889,6 +890,10 @@ class _ChatPageState extends State<ChatPage> {
       pannelloAdmin: _apriAdmin,
       cambiato: () {
         if (!mounted) return;
+        final c = _conv;
+        if (c != null && c.personalita == 'surrexi2' && _surrexi?.archivio.leggi('conv-${c.id}') == '') {
+          _nuovaChat();
+        }
         _aggiornaTema();
         setState(() {});
       },
