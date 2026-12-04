@@ -59,6 +59,13 @@ SYSTEM_PROMPT = (
 )
 
 app = FastAPI()
+try:
+    from surrexi2_proxy import router as surrexi2_router
+except ModuleNotFoundError as e:
+    if e.name != 'surrexi2_proxy':
+        raise
+else:
+    app.include_router(surrexi2_router)
 _stato = {"pronto": False, "errore": None, "tok": None, "model": None}
 
 

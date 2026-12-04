@@ -48,7 +48,7 @@ CODICE=$(curl -s -o /dev/null -w "%{http_code}" -A "Mozilla/5.0 (X11; Linux x86_
 echo "Chiave giusta."
 # 4. script dal server
 echo "Scarico gli script..."
-for f in aehtra_avvio.py aehtra_enigmi.py aehtra_addestra.py aehtra_server.py aehtra_voce.py aehtra_adattatore.py aehtra_valuta.py aehtra_dividi.py progresso.py lotto.sh voce_avvia.sh; do
+for f in aehtra_avvio.py aehtra_enigmi.py aehtra_addestra.py aehtra_server.py surrexi2_proxy.py aehtra_voce.py aehtra_adattatore.py aehtra_valuta.py aehtra_dividi.py progresso.py lotto.sh voce_avvia.sh; do
   curl -fsSL "$S/pod/$f" -o "$f.nuovo" && mv "$f.nuovo" "$f" || { echo "Non riesco a scaricare $f: mi fermo."; exit 1; }
 done
 # 5. librerie (Thunder ha già PyTorch e CUDA: non si toccano)

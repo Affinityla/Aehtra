@@ -4,7 +4,7 @@
 mkdir -p /workspace/aehtra/script
 cd /workspace/aehtra/script || exit 1
 S=${AFFINITY_URL:-https://aehtra.giveme1m.it}
-for f in aehtra_avvio.py aehtra_enigmi.py aehtra_addestra.py aehtra_server.py aehtra_voce.py aehtra_adattatore.py aehtra_valuta.py voce_avvia.sh; do
+for f in aehtra_avvio.py aehtra_enigmi.py aehtra_addestra.py aehtra_server.py surrexi2_proxy.py aehtra_voce.py aehtra_adattatore.py aehtra_valuta.py voce_avvia.sh; do
   curl -fsSL "$S/pod/$f" -o "$f.nuovo" && mv "$f.nuovo" "$f"
 done
 python3 -c "import fastapi, uvicorn" 2>/dev/null || pip install -q fastapi uvicorn
