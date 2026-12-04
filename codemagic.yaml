@@ -50,7 +50,6 @@ workflows:
           /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'Surrexi apre la galleria solo per le foto che scegli di mostrarle.'" $P || true
           sed -i '' "s/^# platform :ios.*/platform :ios, '13.0'/" ios/Podfile 2>/dev/null || true
           test "$(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' firebase/GoogleService-Info.plist)" = com.cindrime.surrexi
-          cp firebase/GoogleService-Info.plist ios/Runner/GoogleService-Info.plist
           REVERSED=$(/usr/libexec/PlistBuddy -c "Print :REVERSED_CLIENT_ID" firebase/GoogleService-Info.plist)
           CLIENTID=$(/usr/libexec/PlistBuddy -c "Print :CLIENT_ID" firebase/GoogleService-Info.plist)
           /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" $P
@@ -75,6 +74,7 @@ workflows:
           V=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+/-/')
           rm -rf Payload && mkdir -p Payload && cp -R build/ios/iphoneos/Runner.app Payload/
           test -d Payload/Runner.app
+          cp firebase/GoogleService-Info.plist Payload/Runner.app/GoogleService-Info.plist
           zip -qr "Surrexi-$V.ipa" Payload
           test $(stat -f%z "Surrexi-$V.ipa") -gt 1000000
     artifacts:

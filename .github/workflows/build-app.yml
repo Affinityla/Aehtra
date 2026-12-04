@@ -112,7 +112,6 @@ jobs:
       - name: Collega Firebase (notifiche push)
         run: |
           test "$(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' firebase/GoogleService-Info.plist)" = com.cindrime.surrexi
-          cp firebase/GoogleService-Info.plist ios/Runner/GoogleService-Info.plist
       - name: Schema URL per "Accedi con Google"
         run: |
           REVERSED=$(/usr/libexec/PlistBuddy -c "Print :REVERSED_CLIENT_ID" firebase/GoogleService-Info.plist)
@@ -137,6 +136,7 @@ jobs:
         run: |
           mkdir Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
+          cp firebase/GoogleService-Info.plist Payload/Runner.app/GoogleService-Info.plist
           zip -qr Surrexi.ipa Payload
       - uses: actions/upload-artifact@v4
         with: { name: Surrexi-ipa, path: apps/lab/Surrexi.ipa }
