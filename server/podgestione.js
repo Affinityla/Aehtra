@@ -11,7 +11,7 @@ import { gql } from "./runpod.js";
 import { COMANDO_AVVIO_DUALE, idPodDaUrl } from "./pod.js";
 
 const ROTTE = new Set(["/api/aehtra/pod-saldo", "/api/aehtra/pod-offerte", "/api/aehtra/pod-crea", "/api/aehtra/pod-elimina"]);
-export const rottaGestionePod = (percorso) => ROTTE.has(percorso) || /^\/api\/aehtra\/istanze-(stato|offerte|crea|elimina)$/.test(percorso);
+export const rottaGestionePod = (percorso) => ROTTE.has(percorso) || /^\/api\/aehtra\/istanze-(stato|offerte|crea|elimina|ripristino)$/.test(percorso);
 
 const J = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { "content-type": "application/json" } });
 const idSicuro = (id) => String(id || "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 40);
@@ -26,6 +26,9 @@ export async function gestionePod(req, env, percorso) {
   const k = u.searchParams.get("k") || req.headers.get("x-aehtra-admin") || "";
   const v = k && env.VERIFICA ? await env.VERIFICA.chiave(k) : { admin: false };
   if (!v.admin) return J({ errore: "Serve la chiave admin." }, 403);
+  const mutazioneIstanza = /(?:istanze|pod)-(?:elimina|crea)$/.test(percorso);
+  if (mutazioneIstanza && !env.ARCHIVIO_FILE)
+    return J({errore:"Archivio privato di Surrexi da attivare su Cloudflare R2. Operazione sospesa per proteggere i file."},409);
   if (percorso.includes("/istanze-")) {
     const azione = percorso.split("/istanze-")[1];
     if (req.method !== (["stato","offerte"].includes(azione)?"GET":"POST")) return J({errore:"Metodo non consentito."},405);
@@ -40,7 +43,7 @@ export async function gestionePod(req, env, percorso) {
     if (percorso === "/api/aehtra/pod-saldo") return J(await saldo(chiave));
     if (percorso === "/api/aehtra/pod-offerte") return J(await offerte(chiave, u.searchParams.get("cloud")));
     if (percorso === "/api/aehtra/pod-crea" && req.method === "POST") return await crea(chiave, corpo, archivioSurrexi(env),env.VERIFICA);
-    if (percorso === "/api/aehtra/pod-elimina" && req.method === "POST") return await elimina(chiave, corpo, await podInUso(env));
+    if (percorso === "/api/aehtra/pod-elimina" && req.method === "POST") return await elimina(chiave, corpo, archivioSurrexi(env));
   } catch (e) {
     return J({ errore: String((e && e.message) || e).slice(0, 400) }, 502);
   }
@@ -107,17 +110,18 @@ async function crea(chiave, j, archivio,verifica) {
   const gpu = String(j.gpu || "").trim().slice(0, 80);
   const copiaDa = idSicuro(j.copiaDa);
   if (!gpu) return J({ errore: "Scegli una GPU." }, 400);
-  if (!copiaDa) return J({ errore: "Manca il pod da cui copiare le impostazioni." }, 400);
-  const d = await gql(chiama, chiave, `query { pod(input: { podId: ${S(copiaDa)} }) {
-    id name imageName dockerArgs ports volumeInGb containerDiskInGb volumeMountPath env } }`);
-  const m = d && d.pod;
-  if (!m || !m.imageName) return J({ errore: "Non trovo il pod da copiare (o non ha un'immagine)." }, 404);
-  const env = envDa(m.env).filter(e => !["SURREXI2_TOKEN","SURREXI2_VISION_URL","RUNPOD_POD_ID","AFFINITY_URL","SURREXI_THUNDER_PATH"].includes(e.key));
+  let m={imageName:"runpod/pytorch:2.2.0-cu1320-torch2130-ubuntu2404",volumeInGb:120,containerDiskInGb:50,env:[],ports:"8000/http"};
+  if (copiaDa) {
+    const d=await gql(chiama,chiave,`query { pod(input: {podId: ${S(copiaDa)}}) {
+      id name imageName ports volumeInGb containerDiskInGb env } }`);
+    if (!d.pod?.imageName) return J({errore:"Pod di origine non trovato."},404);
+    m=d.pod;
+  }
+  const env = envDa(m.env).filter(e => !["SURREXI2_TOKEN","SURREXI2_VISION_URL","RUNPOD_POD_ID","AFFINITY_URL","AFFINITY_TOKEN","SURREXI_THUNDER_PATH"].includes(e.key));
   env.push({key: "SURREXI2_TOKEN", value: crypto.randomUUID() + crypto.randomUUID()});
-  if (!env.some((e) => e.key === "AFFINITY_TOKEN")) return J({ errore: "Il pod da copiare non ha AFFINITY_TOKEN: il nuovo non saprebbe parlare col server." }, 400);
   const ridotto=await verifica.tokenPod();
   if (!ridotto) return J({errore:"Token del pod non disponibile."},503);
-  env.find(e=>e.key==="AFFINITY_TOKEN").value=ridotto;
+  env.push({key:"AFFINITY_TOKEN",value:ridotto});
   const disco = Math.max(60, Math.min(500, Number(j.disco) || Number(m.volumeInGb) || 100));
   const porte = new Set(String(m.ports || "8000/http,8888/http,22/tcp").split(",").map(s => s.trim()).filter(Boolean));
   porte.add("8000/http");
@@ -144,32 +148,13 @@ async function crea(chiave, j, archivio,verifica) {
     nota: "Il pod parte acceso: al primo avvio prepara Surrexi con il suo adattatore e scarica Surrexi 2.0 con il supporto foto e passa a entrambe appena sono pronte. Il costo decorre dalla creazione." });
 }
 
-// Il pod che Surrexi usa adesso (scelto nel pannello o quello dell'ultimo indirizzo registrato): non si elimina.
-async function podInUso(env) {
-  const usati = new Set();
-  {
-    const dati = archivioSurrexi(env);
-    const stato = await (await dati.gestisciThunder("stato",{})).json();
-    if (stato.preparazione) usati.add(stato.preparazione);
-    if (stato.attiva) usati.add(stato.attiva);
-    const pref = await (await dati.rottaPod("/api/aehtra/pod-preferito", "GET", "", null)).json();
-    if (pref && pref.id) usati.add(pref.id);
-    const url = await (await dati.rottaPod("/api/aehtra/pod", "GET", "", null)).json();
-    const daUrl = url && url.url ? idPodDaUrl(url.url) : null;
-    if (daUrl) usati.add(daUrl);
-  }
-  return usati;
-}
-
-async function elimina(chiave, j, inUso) {
+async function elimina(chiave, j, archivio) {
   const id = idSicuro(j.id);
   if (!id) return J({ errore: "id" }, 400);
   const d = await gql(chiama, chiave, `query { pod(input: { podId: ${S(id)} }) { id name desiredStatus } }`);
   const p = d && d.pod;
   if (!p) return J({ errore: "Pod non trovato." }, 404);
   if (String(j.conferma || "").trim() !== String(p.name || p.id)) return J({ errore: "Per eliminarlo scrivi esattamente il nome del pod." }, 400);
-  if (inUso.has(p.id)) return J({ errore: "È il pod che Surrexi usa adesso: scegline un altro prima di eliminarlo." }, 409);
-  if (p.desiredStatus === "RUNNING") return J({ errore: "Il pod è acceso: spegnilo prima di eliminarlo." }, 409);
-  await gql(chiama, chiave, `mutation { podTerminate(input: { podId: ${S(id)} }) }`);
-  return J({ ok: true, id, nome: p.name || id });
+  if (p.desiredStatus !== "RUNNING") return J({errore:"Accendi il pod per permettere la copia finale. Il disco resta al suo posto."},409);
+  return archivio.cancellaConBackup("runpod",p.id);
 }

@@ -1231,10 +1231,6 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   Future<void> _compraPod() async {
     final elenco = _podElenco ?? const <Map<String, dynamic>>[];
     final modello = elenco.firstWhere((p) => p['inUso'] == true, orElse: () => elenco.isNotEmpty ? elenco.first : const <String, dynamic>{});
-    if (modello['id'] == null) {
-      _avviso('Serve almeno un pod esistente da cui copiare le impostazioni.');
-      return;
-    }
     final j = await _getAdmin('/api/surrexi/pod-offerte');
     final gpu = (j['gpu'] as List?)?.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
     if (!mounted) return;
@@ -1262,7 +1258,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
           child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(16), children: [
             const Text('Compra un pod nuovo', style: TextStyle(color: kOro, fontSize: 17, fontWeight: FontWeight.w700)),
             const SizedBox(height: 4),
-            Text('Copia le impostazioni di «${modello['nome']}». Prezzi all\'ora, dal più basso.',
+            Text(modello['id'] == null ? 'Immagine PyTorch di Surrexi. Prezzi GPU per ora.' : 'Copia le impostazioni di «${modello['nome']}». Prezzi GPU per ora.',
                 style: const TextStyle(color: Colors.white60, fontSize: 12)),
             const SizedBox(height: 8),
             _barraFiltriPod(aggiorna),
@@ -1320,12 +1316,8 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   /// Eliminare un pod (2/12/2026): solo spento e non in uso; va scritto il nome per conferma,
   /// perché insieme al pod sparisce il suo disco.
   Future<void> _eliminaPod(Map<String, dynamic> p) async {
-    if (p['inUso'] == true) {
-      _avviso('È il pod che Surrexi usa adesso: scegline un altro prima di eliminarlo.');
-      return;
-    }
-    if (p['acceso'] == true) {
-      _avviso('Il pod è acceso: spegnilo prima di eliminarlo.');
+    if (p['acceso'] != true) {
+      _avviso('Accendi il pod per permettere il backup finale dei file.');
       return;
     }
     final nome = '${p['nome']}';
@@ -1338,8 +1330,8 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
           title: const Text('Eliminare il pod?', style: TextStyle(color: Colors.redAccent)),
           content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(
-              '«$nome» sparisce da RunPod insieme al suo disco (/workspace): log, copie e modello scaricato lì. '
-              'L\'adattatore di Surrexi resta salvato sul server. Non si può annullare.\n\nScrivi il nome del pod per confermare:',
+              'Le chat su «$nome» si fermeranno. Il server copierà e verificherà i file prima di eliminare il pod. '
+              'La GPU resta a pagamento fino alla cancellazione. Scrivi il nome per confermare.',
               style: const TextStyle(color: Colors.white70, fontSize: 13),
             ),
             // 2/12/2026: i nomi sono lunghi; si copia con un tocco e si incolla nel campo
@@ -1386,7 +1378,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
     );
     if (ok != true || !mounted) return;
     final (stato, r) = await _postAdminJson('/api/surrexi/pod-elimina', {'id': p['id'], 'conferma': ctl.text.trim()});
-    _avviso(stato == 200 && r['ok'] == true ? 'Pod «$nome» eliminato.' : ((r['errore'] as String?) ?? 'Non riuscito (errore $stato).'));
+    _avviso(stato == 202 && r['ok'] == true ? 'Backup finale di «$nome» richiesto.' : ((r['errore'] as String?) ?? 'Non riuscito (errore $stato).'));
     await _caricaPod();
   }
 
@@ -1526,7 +1518,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
               style: TextStyle(color: acceso ? Colors.greenAccent : Colors.redAccent, fontSize: 12, fontWeight: FontWeight.w700)),
           if (inUso) const Text('In uso', style: TextStyle(color: kOro, fontSize: 11)),
           if (!disponibile) Text('Senza GPU', style: TextStyle(color: _cTesto38, fontSize: 11)),
-          if (!inUso && !acceso)
+          if (acceso && _istanze['archivioDisponibile'] == true)
             GestureDetector(
               onTap: () => _eliminaPod(p),
               child: const Padding(
@@ -1622,7 +1614,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
           Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text('Nessun pod con questi filtri.', style: TextStyle(color: _cTesto60, fontSize: 13))),
         for (final p in _filtraPod(elenco)) _podRiga(p),
         Text('Il pod in uso resta in cima. Tocca un pod per usarlo per Surrexi: «Accendi» parte da quello. '
-            'Il cestino elimina un pod spento che non è in uso.',
+            'Il cestino avvia il backup finale di un pod acceso prima della cancellazione.',
             style: TextStyle(color: _cTesto38, fontSize: 11)),
       ],
       ],
@@ -1631,7 +1623,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         child: Align(
           alignment: Alignment.centerLeft,
           child: OutlinedButton.icon(
-            onPressed: elenco == null || _istanze['preparazione'] != null || _istanze['ordineInCorso'] == true ? null : _compraPod,
+            onPressed: elenco == null || _istanze['archivioDisponibile'] != true || _istanze['cancellazione'] != null || _istanze['preparazione'] != null || _istanze['ordineInCorso'] == true ? null : _compraPod,
             icon: const Icon(Icons.add_shopping_cart, size: 18, color: kOro),
             label: const Text('Compra un pod nuovo', style: TextStyle(fontSize: 13, color: kOro)),
           ),

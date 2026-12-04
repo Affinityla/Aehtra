@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
+import {hashToken} from '../archivio-file.js';
 import {controllaIstanza, urlClassica} from '../istanze.js';
 import {gestionePod} from '../podgestione.js';
 import relay from '../surrexi/index.js';
@@ -17,7 +18,8 @@ function archivio() {
 const uuid='42365671-47fe-481c-a069-c62e893dd031';
 test('Thunder: prezzo confermato, un addebito, riapertura, attivazione con due modelli, eliminazione per UUID',async t=>{
   const st=archivio();
-  const env={THUNDER_API_TOKEN:'privato',THUNDER_SNAPSHOT:'snap',VERIFICA:{chiave:async k=>({admin:k==='admin'}),tokenPod:async()=>'ridotto'}};
+  const visibili=new Set();
+  const env={ARCHIVIO_FILE:{head:async k=>visibili.has(k)},THUNDER_API_TOKEN:'privato',THUNDER_SNAPSHOT:'snap',VERIFICA:{chiave:async k=>({admin:k==='admin'}),tokenPod:async()=>'ridotto'}};
   const dati=new Dati({storage:st},env);
   env.DATI={idFromName:()=>1,get:()=>dati};
   const chiama=(op,body,admin='admin')=>{
@@ -62,24 +64,38 @@ test('Thunder: prezzo confermato, un addebito, riapertura, attivazione con due m
   assert.equal(st.get('podurl'),'https://prima-8000.proxy.runpod.net');
   await riaperto.rottaPod('/api/aehtra/pod','POST','',JSON.stringify({url:'https://nuovo-8000.proxy.runpod.net'}));
   assert.equal(st.get('podurl'),'https://prima-8000.proxy.runpod.net');
+  const key=await hashToken(p.token);
+  await riaperto.pianoFile(key,{azione:"ripristinato"});
   pronti=true;await controllaIstanza(st,env);
   assert.equal((await (await riaperto.rottaPod('/api/aehtra/pod','GET','',null)).json()).url,urlClassica(p));
   const result=await relay.fetch(new Request('https://test/api/surrexi/chat-qwen4',{method:'POST',
     headers:{'x-surrexi-admin':'admin','x-surrexi-ricerca':'0'},body:JSON.stringify({personalita:'surrexi2',messages:[{role:'user',content:'ciao'}]})}),
     {...env,CHAT_POD:{attuale:()=>riaperto.chatAttiva()}});
   assert.equal(result.status,200);assert.equal(tokenChat,p.token);
-  assert.equal((await chiama('elimina',{id:uuid,conferma:uuid})).status,409);
-  assert.equal(eliminati,0);
+  assert.equal((await chiama('elimina',{id:uuid,conferma:'altro'})).status,400);
+  assert.equal((await chiama('elimina',{id:uuid,conferma:uuid})).status,202);
+  const piano=await (await riaperto.pianoFile(key,{azione:'leggi'})).json();
+  assert.ok(piano.fermo);
+  const snapshot='c'.repeat(64), msg={azione:'conferma',job:piano.lavoro.id,snapshot};
+  assert.equal((await riaperto.pianoFile(key,msg)).status,409);
+  await riaperto.alarm();assert.equal(eliminati,0);
+  visibili.add('restic/snapshots/'+snapshot);
+  assert.equal((await riaperto.pianoFile(key,{...msg,job:'vecchio'})).status,409);
+  assert.equal((await riaperto.pianoFile(key,msg)).status,200);
+  await riaperto.alarm();assert.equal(await riaperto.chatAttiva(),null);
   await riaperto.preparaIstanza({provider:'runpod',id:'secondo',token:'due'});
+  const key2=await hashToken('due');
+  assert.equal((await (await riaperto.pianoFile(key2,{azione:'leggi'})).json()).snapshot,snapshot);
+  await controllaIstanza(st,env);assert.equal(await riaperto.chatAttiva(),null);
+  await riaperto.pianoFile(key2,{azione:'ripristinato',snapshot});
   await controllaIstanza(st,env);
   assert.equal((await riaperto.chatAttiva()).id,'secondo');
-  assert.equal((await chiama('elimina',{id:uuid,conferma:'altro'})).status,400);
-  assert.equal((await chiama('elimina',{id:uuid,conferma:uuid})).status,200);
   assert.equal(eliminati,1);assert.equal((await (await chiama('stato')).json()).istanze.length,0);
 });
 test('un controllo arrivato in ritardo non ripristina una candidatura cancellata',async t=>{
   const st=archivio();
   st.put('istanzaInAttesa',{provider:'runpod',id:'nuovo',token:'x'});
+  st.put('volume:runpod:nuovo',{pronto:true});
   t.mock.method(globalThis,'fetch',async url=>{
     if(url.endsWith('/salute')){st.delete('istanzaInAttesa');return Response.json({pronto:true});}
     return Response.json({surrexi:true,qwen4:true});

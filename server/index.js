@@ -1,3 +1,4 @@
+import {radiceFile, rottaFile} from './archivio-file.js';
 import { assetDuale } from "./bootstrap/assets.js";
 import { archivioSurrexi } from "./archivio.js";
 // Server di Surrexi: vedi wrangler.jsonc.
@@ -51,6 +52,7 @@ export class Pod extends WorkerEntrypoint {
 export default {
   async fetch(req, env) {
     const u = new URL(req.url);
+    if (u.pathname.startsWith(radiceFile)) return rottaFile(req,env);
     if (u.pathname.startsWith("/bootstrap-duale/v1/")) return assetDuale(u.pathname);
     if (u.pathname === "/" || u.pathname === "") {
       return new Response("Surrexi · server", { headers: { "content-type": "text/plain; charset=utf-8" } });

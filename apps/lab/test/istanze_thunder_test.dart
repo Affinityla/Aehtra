@@ -3,7 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import '../lib/schermate/istanze_thunder.dart';
 
 void main() {
-  testWidgets('Acquista solo al prezzo confermato e protegge l’istanza attiva',
+  testWidgets(
+      'Acquista solo al prezzo confermato e richiede conferma per l’istanza attiva',
       (t) async {
     final richieste = <Map<String, dynamic>>[];
     await t.pumpWidget(MaterialApp(
@@ -11,6 +12,7 @@ void main() {
             body: IstanzeThunder(
       stato: const {
         'configurato': true,
+        'archivioDisponibile': true,
         'istanze': [
           {'numero': 0, 'id': 'abc', 'gpu': 'A6000', 'fase': 'attiva'}
         ]
@@ -26,8 +28,7 @@ void main() {
       },
       aggiorna: () async {},
     ))));
-    expect(t.widget<IconButton>(find.byType(IconButton)).onPressed,
-        isNull);
+    expect(t.widget<IconButton>(find.byType(IconButton)).onPressed, isNotNull);
     await t.tap(find.text('Acquista su Thunder Compute'));
     await t.pumpAndSettle();
     await t.tap(find.text('0.386 USD/h'));
@@ -45,6 +46,7 @@ void main() {
             body: IstanzeThunder(
       stato: const {
         'configurato': true,
+        'archivioDisponibile': true,
         'istanze': [
           {'numero': 1, 'id': 'uuid-test', 'gpu': 'A100', 'fase': 'inattiva'}
         ]

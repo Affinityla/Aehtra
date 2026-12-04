@@ -80,7 +80,7 @@ class _IstanzeThunderState extends State<IstanzeThunder> {
                   title: Text('Eliminare Thunder #${p['numero']}?'),
                   content: Column(mainAxisSize: MainAxisSize.min, children: [
                     const Text(
-                        'Il disco verrà cancellato. Per confermare, copia qui l’identificativo.'),
+                        'Le chat su questa istanza si fermeranno. Il server copierà e verificherà i file prima di eliminarla. Copia qui l’identificativo per confermare.'),
                     SelectableText('${p['id']}'),
                     TextField(
                         autocorrect: false,
@@ -100,7 +100,9 @@ class _IstanzeThunderState extends State<IstanzeThunder> {
     if (si != true || !mounted) return;
     final (_, r) = await widget.invia(
         '/api/surrexi/istanze-elimina', {'id': p['id'], 'conferma': conferma});
-    avviso(r['ok'] == true ? 'Istanza eliminata.' : '${r['errore']}');
+    avviso(r['ok'] == true
+        ? 'Backup finale richiesto. Puoi chiudere l’app.'
+        : '${r['errore']}');
   }
 
   Future<void> esegui(Future<void> Function() azione) async {
@@ -127,6 +129,32 @@ class _IstanzeThunderState extends State<IstanzeThunder> {
         const Text('Acquisto in verifica presso il provider.'),
       if (s['configurato'] == false)
         const Text('Thunder Compute richiede la configurazione sul server.'),
+      if (s['archivioDisponibile'] == false)
+        const Text(
+            'Attiva l’archivio R2 per abilitare acquisto, backup e ripristino.'),
+      if (s['cancellazione'] case final Map d)
+        Text("Cancellazione di ${d['id']} · ${d['fase']}"),
+      if ((s['copie'] as List? ?? []).isNotEmpty)
+        DropdownButton<String>(
+          isExpanded: true,
+          value: s['copiaScelta'] as String? ?? '',
+          items: [
+            const DropdownMenuItem(
+                value: '', child: Text('Prossima istanza · copia automatica')),
+            for (final b in (s['copie'] as List).whereType<Map>())
+              DropdownMenuItem(
+                  value: '${b['id']}',
+                  child: Text("${b['origine']} · ${b['quando']}",
+                      overflow: TextOverflow.ellipsis)),
+          ],
+          onChanged: occupato || attesa != null
+              ? null
+              : (id) => esegui(() async {
+                    final (_, r) = await widget
+                        .invia('/api/surrexi/istanze-ripristino', {'id': id});
+                    if (r['ok'] != true) avviso('${r['errore']}');
+                  }),
+        ),
       if (s['errore'] != null) Text('${s['errore']}'),
       for (final p in (s['istanze'] as List? ?? []).whereType<Map>())
         ListTile(
@@ -135,13 +163,17 @@ class _IstanzeThunderState extends State<IstanzeThunder> {
             trailing: IconButton(
                 tooltip: 'Elimina istanza',
                 icon: const Icon(Icons.delete_outline),
-                onPressed: occupato || p['fase'] == 'attiva'
+                onPressed: occupato ||
+                        s['archivioDisponibile'] != true ||
+                        attesa != null ||
+                        s['cancellazione'] != null
                     ? null
                     : () => esegui(() => elimina(p)))),
       OutlinedButton.icon(
           icon: const Icon(Icons.add_shopping_cart),
           label: const Text('Acquista su Thunder Compute'),
           onPressed: s['configurato'] == true &&
+                  s['cancellazione'] == null &&
                   !occupato &&
                   attesa == null &&
                   s['ordineInCorso'] != true

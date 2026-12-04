@@ -40,6 +40,18 @@ jobs:
           node --test server/test/*.test.mjs
           "$RUNNER_TEMP/ctx-venv/bin/pip" install --quiet httpx
           "$RUNNER_TEMP/ctx-venv/bin/python" -m unittest discover -s server/test -p 'test_pod_duale.py'
+      - name: Ripristina un disco su R2 locale con il binario restic
+        if: github.ref_name == 'feature/istanze-app'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/archivio" --no-audit --no-fund esbuild@0.27.0 miniflare@4.20251125.0
+          export NODE_PATH="$RUNNER_TEMP/archivio/node_modules"
+          export SURREXI_TEST_BUNDLE="$RUNNER_TEMP/worker.mjs" SURREXI_TEST_RESTIC="$RUNNER_TEMP/restic"
+          "$NODE_PATH/.bin/esbuild" server/index.js --bundle --format=esm --external:cloudflare:workers --loader:.py=text --loader:.sh=text --loader:.tsv=text --outfile="$SURREXI_TEST_BUNDLE"
+          curl -fsSL --retry 4 https://github.com/restic/restic/releases/download/v0.18.1/restic_0.18.1_linux_amd64.bz2 -o "$RUNNER_TEMP/restic.bz2"
+          echo "680838f19d67151adba227e1570cdd8af12c19cf1735783ed1ba928bc41f363d  $RUNNER_TEMP/restic.bz2" | sha256sum -c -
+          bzip2 -dc "$RUNNER_TEMP/restic.bz2" > "$SURREXI_TEST_RESTIC"
+          chmod +x "$SURREXI_TEST_RESTIC"
+          node server/test/archivio-locale.cjs
       - name: Controllo dell'app Lab
         working-directory: apps/lab
         run: |
@@ -166,9 +178,9 @@ jobs:
         if: github.ref_name == 'feature/istanze-app'
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          test "$(gh release view prova-istanze-ios-66 --json isDraft --jq .isDraft)" = true
-          cp Surrexi.ipa Surrexi-0.18.37-66.ipa
-          gh release upload prova-istanze-ios-66 Surrexi-0.18.37-66.ipa
+          test "$(gh release view prova-archivio-ios-67 --json isDraft --jq .isDraft)" = true
+          cp Surrexi.ipa Surrexi-0.18.38-67.ipa
+          gh release upload prova-archivio-ios-67 Surrexi-0.18.38-67.ipa
       - name: Cifra la build per il destinatario
         if: github.ref_name == 'feature/surrexi-2-memoria'
         env:

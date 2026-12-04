@@ -22,6 +22,8 @@ export async function controllaIstanza(st,env) {
     }
     return;
   }
+  const volume=await st.get('volume:'+p.provider+':'+p.id);
+  if (!volume?.pronto || volume.attendi) return;
   const classica=await fetch(urlClassica(p)+'/salute',{redirect:'manual',signal:AbortSignal.timeout(6000)});
   if (!classica.ok || (await classica.json()).pronto!==true) return;
   if (p.provider==='thunder') await chiudiAvvioThunder(env,p.id);
@@ -32,5 +34,6 @@ export async function controllaIstanza(st,env) {
     await tx.put({istanzaAttiva:attiva,podurl:urlClassica(p),podPreferito:p.provider==='runpod'?p.id:'',
       podCambiatoQuando:fine,podaggiornato:new Date(fine).toISOString(),ultimoUsoChat:fine});
     await tx.delete('istanzaInAttesa');
+    await tx.delete('fileSenzaIstanza');
   });
 }

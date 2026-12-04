@@ -1,3 +1,5 @@
+import {associaVolume,pianificaEliminazione,pianoDisco,eliminaVerificata,hashToken} from './file-istanza.js';
+import {chiaveVolume} from './archivio-file.js';
 // Archivio di Surrexi (1/12/2026): un Durable Object tutto suo, separato da quello del gioco.
 // I dati arrivano dal gioco gruppo per gruppo: la prima volta che serve un gruppo, si copiano
 // le sue chiavi (ingresso «Verifica» del gioco) e da lì in poi si leggono e scrivono solo qui.
@@ -63,8 +65,10 @@ export class Dati extends DurableObject {
   cxPod() { return { st: this.ctx.storage, env: this.env, memo: this.memoPod, scrivi: true }; }
   async preparaIstanza(p) {
     origine(p);
+    const key=await hashToken(p.token);
     const st = this.ctx.storage;
     await st.transaction(async tx => {
+      await associaVolume(tx,p,key);
       if (p.provider === "thunder") await tx.put("thunder:"+p.id, {id:p.id, numero:p.numero, gpu:p.gpu});
       await tx.put("istanzaInAttesa",p);
       await tx.delete("ordineIstanza");
@@ -73,7 +77,7 @@ export class Dati extends DurableObject {
   }
   async prenotaOrdine(dettagli) {
     return this.ctx.storage.transaction(async tx=>{
-      if (await tx.get("ordineIstanza") || await tx.get("istanzaInAttesa")) return false;
+      if (await tx.get("fileElimina") || await tx.get("ordineIstanza") || await tx.get("istanzaInAttesa")) return false;
       await tx.put("ordineIstanza",{...dettagli,quando:Date.now()});
       await tx.setAlarm(Date.now()+60000);
       return true;
@@ -84,28 +88,36 @@ export class Dati extends DurableObject {
     const p = await this.ctx.storage.get("istanzaAttiva");
     return p ? {provider:p.provider,id:p.id,token:p.token} : null;
   }
+  async pianoFile(key,msg) { return pianoDisco(this.ctx.storage,this.env,key,msg); }
+  async permessoFile(key) {
+    const st=this.ctx.storage,ref=await st.get('disco:'+key),v=ref && await st.get(ref);
+    return v && v.key===key ? {scrittura:Boolean(v.lavoro)} : null;
+  }
+  async cancellaConBackup(provider,id) { return pianificaEliminazione(this.ctx.storage,provider,id); }
   async gestisciThunder(azione, corpo) {
     const st=this.ctx.storage;
     const stato = async () => {
       const pending=await st.get("istanzaInAttesa"), active=await st.get("istanzaAttiva");
       const lista=Array.from((await st.list({prefix:"thunder:"})).values()).map(p=>({...p,
         fase:p.id===active?.id?"attiva":p.id===pending?.id?"preparazione":"inattiva"}));
-      return {configurato:configurato(this.env),istanze:lista, preparazione:pending?.id || null, attiva:active?.id || null,
+      const archivi=Array.from((await st.list({prefix:'fileCopia:'})).values()).sort((a,b)=>b.quando.localeCompare(a.quando));
+      const d=await st.get('fileElimina');
+      const v=d && await st.get(d.ref);
+      return {archivioDisponibile:Boolean(this.env.ARCHIVIO_FILE),copie:archivi.slice(0,100),copiaScelta:await st.get('fileScelta') || null,
+        cancellazione:d?{id:d.id,fase:v?.errore || d.fase}:null,configurato:configurato(this.env) && Boolean(this.env.ARCHIVIO_FILE),istanze:lista, preparazione:pending?.id || null, attiva:active?.id || null,
         ordineInCorso:Boolean(await st.get("ordineIstanza"))};
     };
     if (azione==="stato") return J(await stato());
+    if(azione==='ripristino'){
+      if(corpo.id && !await st.get('fileCopia:'+corpo.id))return J({errore:"Copia non trovata."},404);
+      if(corpo.id)await st.put('fileScelta',corpo.id);else await st.delete('fileScelta');
+      return J({ok:true});
+    }
     if (!configurato(this.env)) return J({errore:"Configura il token Thunder e il template privato di Surrexi sul server."},503);
     if (azione==="elimina") {
       const p=await st.get("thunder:"+corpo.id);
       if (!p || corpo.conferma!==p.id) return J({errore:"Conferma l’identificativo dell’istanza."},400);
-      if ((await st.get("istanzaAttiva"))?.id===p.id) return J({errore:"Entrambe le chatbot usano questa istanza. Trasferiscile prima di eliminarla."},409);
-      await st.transaction(async tx=>{
-        if ((await tx.get("istanzaInAttesa"))?.id===p.id) await tx.delete("istanzaInAttesa");
-        if ((await tx.get("istanzaAttiva"))?.id===p.id) throw Error("Istanza in uso.");
-      });
-      await eliminaThunder(this.env,p.id);
-      await st.delete("thunder:"+p.id);
-      return J({ok:true});
+      return this.cancellaConBackup("thunder",p.id);
     }
     const offerte=await offerteThunder(this.env);
     if (azione==="offerte") return J({offerte});
@@ -139,7 +151,8 @@ export class Dati extends DurableObject {
           const scelta=await tx.get("sceltaManuale");
           if ((await tx.get("istanzaAttiva") || await tx.get("istanzaInAttesa")) &&
               (scelta?.id!==idPodDaUrl(url) || Date.now()-scelta.quando>60000)) return;
-          await tx.delete(["istanzaAttiva","istanzaInAttesa","sceltaManuale"]);
+          if (await tx.get("fileElimina")) return;
+          await tx.delete(["istanzaAttiva","istanzaInAttesa","sceltaManuale","fileSenzaIstanza"]);
           await tx.put({podurl:url,podaggiornato:new Date().toISOString(),podCambiatoQuando:Date.now()});
         });
         return J({ ok: true, url });
@@ -148,7 +161,7 @@ export class Dati extends DurableObject {
         if (metodo === "POST") {
           const j = json(); if (!j) return new Response("json", { status: 400 });
           const url = String(j.url || "").trim(); if (!urlOk(url)) return new Response("url", { status: 400 });
-          if (await st.get("istanzaAttiva") || await st.get("istanzaInAttesa") || await st.get("ordineIstanza")) return J({ok:true});
+          if (await st.get("fileSenzaIstanza") || await st.get("istanzaAttiva") || await st.get("istanzaInAttesa") || await st.get("ordineIstanza")) return J({ok:true});
           await st.put("podurl", url); await st.put("podaggiornato", new Date().toISOString());
           return J({ ok: true, url });
         }
@@ -214,6 +227,7 @@ export class Dati extends DurableObject {
   // Controllo ogni 15 minuti: tiene in ordine storico e tariffa e spegne il pod dopo un'ora senza domande.
   async alarm() {
     const st=this.ctx.storage;
+    if (await eliminaVerificata(st,this.env)) return;
     const ordine=await st.get("ordineIstanza");
     if (ordine) {
       await st.setAlarm(Date.now()+60000);

@@ -1,26 +1,25 @@
 #!/usr/bin/env bash
-# Avvio delle due chat senza registrazione prematura né riaddestramento.
+# Il supervisore vive fuori dal disco applicativo: può ripristinarlo prima dell'inferenza.
 set -euo pipefail
 export SURREXI_DUALE=1
 base=https://aehtra.giveme1m.it/bootstrap-duale/v1
-mkdir -p /workspace/aehtra/script
-cd /workspace/aehtra/script
-for f in aehtra_server.py aehtra_adattatore.py surrexi2_proxy_vision.py surrexi2_avvio.sh qwen4-files.tsv voce_avvia.sh aehtra_voce.py; do
-  curl -fsSL --retry 5 --connect-timeout 20 "$base/$f" -o "$f.tmp"
-  test -s "$f.tmp"
-  mv "$f.tmp" "$f"
+bin=/var/lib/surrexi/gestione
+mkdir -p "$bin" /workspace
+for f in archivio-agent.py inferenza.sh; do
+  curl -fsSL --retry 5 --connect-timeout 20 "$base/$f" -o "$bin/$f.tmp"
+  test -s "$bin/$f.tmp" && mv "$bin/$f.tmp" "$bin/$f"
 done
-# Ubuntu può proteggere il Python di sistema. Sul template Thunder si usa un
-# ambiente isolato che può riutilizzare PyTorch già installato nell'immagine.
-if [[ -n ${SURREXI_THUNDER_PATH:-} ]]; then
-  runtime=/workspace/aehtra/venv-inferenza
-  [[ -x "$runtime/bin/python3" ]] || python3 -m venv --system-site-packages "$runtime"
-  export PATH="$runtime/bin:$PATH"
+if [[ ! -x "$bin/restic-0.18.1" ]]; then
+  case "$(uname -m)" in
+    x86_64) arch=amd64; sha=680838f19d67151adba227e1570cdd8af12c19cf1735783ed1ba928bc41f363d ;;
+    aarch64) arch=arm64; sha=87f53fddde38764095e9c058a3b31834052c37e5826d2acf34e18923c006bd45 ;;
+    *) exit 1 ;;
+  esac
+  curl -fsSL --retry 4 "https://github.com/restic/restic/releases/download/v0.18.1/restic_0.18.1_linux_$arch.bz2" -o "$bin/restic.bz2"
+  printf '%s  %s\n' "$sha" "$bin/restic.bz2" | sha256sum -c -
+  python3 -c 'import bz2,sys,shutil; a,b=sys.argv[1:]; shutil.copyfileobj(bz2.open(a,"rb"),open(b,"wb"))' "$bin/restic.bz2" "$bin/restic.tmp"
+  chmod 700 "$bin/restic.tmp" && mv "$bin/restic.tmp" "$bin/restic-0.18.1"
 fi
-python3 -c 'import torch, fastapi, uvicorn, transformers, accelerate, bitsandbytes, peft, sentencepiece, PIL' 2>/dev/null ||
-  python3 -m pip install torch fastapi uvicorn transformers accelerate bitsandbytes peft sentencepiece pillow
-python3 aehtra_adattatore.py scarica
-ADATTATORE=/workspace/aehtra/adattatori/affinity ADATTATORE_C=affinity python3 aehtra_adattatore.py scarica
-if [[ ${AEHTRA_VOCE:-1} == 1 ]]; then bash voce_avvia.sh >>/workspace/aehtra/voce.log 2>&1 & fi
-bash surrexi2_avvio.sh >>/workspace/aehtra/surrexi2.log 2>&1 &
-exec python3 -m uvicorn aehtra_server:app --host 0.0.0.0 --port 8000
+export SURREXI_RESTIC="$bin/restic-0.18.1"
+export HF_HOME=/workspace/cache-huggingface
+exec python3 "$bin/archivio-agent.py"

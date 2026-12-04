@@ -120,7 +120,7 @@ export async function leggiStoricoCosti(st) {
 export async function podUrlAggiornato(cx) {
   const st = cx.st, m = cx.memo;
   const url = (await st.get("podurl")) || "";
-  if (await st.get("istanzaAttiva") || await st.get("istanzaInAttesa") || await st.get("ordineIstanza")) return url;
+  if (await st.get("fileSenzaIstanza") || await st.get("istanzaAttiva") || await st.get("istanzaInAttesa") || await st.get("ordineIstanza")) return url;
   if (Date.now() - (m.ultimoControlloPod || 0) < 30000) return url;
   m.ultimoControlloPod = Date.now();
   try {
@@ -133,7 +133,7 @@ export async function podUrlAggiornato(cx) {
     if (accesi.some((p) => p.id === idAttuale)) return url;
     accesi.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
     const nuovo = `https://${accesi[0].id}-8000.proxy.runpod.net`;
-    if (await st.get("istanzaAttiva") || await st.get("istanzaInAttesa") || await st.get("ordineIstanza")) return (await st.get("podurl")) || "";
+    if (await st.get("fileSenzaIstanza") || await st.get("istanzaAttiva") || await st.get("istanzaInAttesa") || await st.get("ordineIstanza")) return (await st.get("podurl")) || "";
     await st.put("podurl", nuovo);
     await st.put("podaggiornato", new Date().toISOString());
     await st.put("podCambiatoQuando", Date.now());
