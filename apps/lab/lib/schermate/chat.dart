@@ -4,12 +4,14 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:surrexi_core/surrexi_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import '../main.dart' show surrexiGlobale;
 import '../servizi/avvio.dart';
+import '../servizi/documenti_chat.dart';
 import '../servizi/impostazioni.dart';
 import '../servizi/lettore_file.dart';
 import '../servizi/voce.dart';
@@ -51,6 +53,8 @@ class _ChatPageState extends State<ChatPage> {
   // Conversazione in corso, salvata sul telefono dopo ogni risposta.
   Conversazione? _conv;
   int _sessione = 0;
+  int _operazioneDocumento = 0;
+  bool _documentoInCorso = false;
   String get _modo => _surrexi?.personalita ?? 'surrexi';
   String get _nomeModo => nomePersonalitaChat(_modo);
 
@@ -65,6 +69,8 @@ class _ChatPageState extends State<ChatPage> {
 
   void _cambiaSessione() {
     _sessione++;
+    _operazioneDocumento++;
+    _documentoInCorso = false;
     _timerPezzo?.cancel();
     _timerPezzo = null;
     _pezzoInAttesa = null;
@@ -408,6 +414,11 @@ class _ChatPageState extends State<ChatPage> {
     if (q.isEmpty && foto.isNotEmpty) q = foto.length == 1 ? 'Cosa vedi in questa foto?' : 'Cosa vedi in queste foto?';
     if (q.isEmpty) return;
     if (_troppoVeloce()) return;
+    final formato = _modo == 'allusive' || foto.isNotEmpty ? null : FormatoDocumento.richiesto(q);
+    if (formato != null) {
+      await _creaDocumento(a, q, formato);
+      return;
+    }
     final didascalia = foto.isNotEmpty ? _didascalia.text.trim() : '';
     final domanda = didascalia.isEmpty ? q : 'Didascalia della foto: «$didascalia».\n$q';
     final sessione = _sessione;
@@ -447,6 +458,109 @@ class _ChatPageState extends State<ChatPage> {
     if (sessione != _sessione) return;
     await _dopoRisposta(r, domanda, parla);
   }
+
+  void _preparaDocumento(FormatoDocumento formato) {
+    final comando = '/${formato.estensione} ';
+    _ctl.value = TextEditingValue(text: comando, selection: TextSelection.collapsed(offset: comando.length));
+    _focus.requestFocus();
+  }
+
+  Future<void> _creaDocumento(Surrexi a, String domanda, FormatoDocumento formato) async {
+    final richiesta = domanda.replaceFirst(RegExp(r'^/\w+(?:\s+|$)'), '').trim();
+    if (richiesta.isEmpty) {
+      _avviso('Scrivi cosa vuoi nel file ${formato.etichetta}.');
+      return;
+    }
+    final sessione = _sessione;
+    await _lettore?.ferma();
+    await _tts?.stop();
+    if (_ascolto) await _fermaAscolto(invia: false);
+    if (!mounted || _occupata || sessione != _sessione) return;
+    final op = ++_operazioneDocumento;
+    final modo = _modo;
+    final invia = DocumentiChat.istruzione(formato, richiesta);
+    final recenti = a.storia.where((t) => t.testo.length <= 800).toList().reversed.take(4).toList().reversed;
+    bool attiva() => mounted && sessione == _sessione && op == _operazioneDocumento;
+    _ctl.clear();
+    _imp?.salvaBozza('');
+    setState(() {
+      _occupata = _documentoInCorso = true;
+      _azioniAperte = null;
+      _msgs.add(Msg(true, domanda));
+      _msgs.add(Msg(false, 'Sto preparando il file ${formato.etichetta}…', pensa: true));
+    });
+    _giu();
+    String esito;
+    String? allegato;
+    try {
+      final risposta = await a.modello.chiedi(
+        [for (final t in recenti) Turno(t.io, t.testo), Turno(true, invia)],
+        maxToken: 1200, personalita: modo,
+      );
+      if (!attiva()) return;
+      final dati = DocumentiChat.leggi(risposta);
+      final chiarimento = DocumentiChat.chiarimento(dati);
+      if (chiarimento != null) {
+        esito = chiarimento;
+      } else {
+        final file = await DocumentiChat.genera(formato, dati);
+        if (!attiva()) return;
+        allegato = await DocumentiChat.salva(file);
+        esito = file.nome;
+      }
+    } on FormatException {
+      esito = 'Non ho ricevuto i dati in un formato valido. Prova con un file più corto o indicami le colonne e i dati da usare.';
+    } catch (_) {
+      esito = 'Non sono riuscita a creare il file. Verifica che il modello sia connesso e riprova.';
+    }
+    if (!attiva()) {
+      if (allegato != null) {
+        try {
+          final f = await DocumentiChat.apri(allegato);
+          await f.delete();
+        } catch (_) {}
+      }
+      return;
+    }
+    setState(() {
+      _msgs.removeWhere((m) => m.pensa);
+      _msgs.add(Msg(false, esito, documento: allegato));
+      _occupata = _documentoInCorso = false;
+    });
+    // Nessun JSON, documento o richiesta di esportazione inviato al flusso di feedback.
+    _salvaConversazione();
+    _giu();
+  }
+
+  Future<void> _condividiDocumento(String chiave, Rect origine) async {
+    try {
+      final f = await DocumentiChat.apri(chiave);
+      if (!await f.exists()) {
+        _avviso('Questo file non è più disponibile sul dispositivo.');
+        return;
+      }
+      final nome = chiave.split('/').last;
+      final formato = FormatoDocumento.values.firstWhere((v) => nome.endsWith('.${v.estensione}'));
+      await Share.shareXFiles([XFile(f.path, mimeType: formato.mime, name: nome)], sharePositionOrigin: origine);
+    } catch (_) {
+      _avviso('Non sono riuscita ad aprire il file.');
+    }
+  }
+
+  Widget _tastoDocumento(String chiave) => Builder(
+    builder: (c) => Align(
+      alignment: Alignment.centerLeft,
+      child: OutlinedButton.icon(
+        onPressed: () async {
+          final box = c.findRenderObject();
+          if (box is! RenderBox || !box.hasSize) return;
+          await _condividiDocumento(chiave, box.localToGlobal(Offset.zero) & box.size);
+        },
+        icon: const Icon(Icons.download_outlined, size: 18),
+        label: const Text('Salva o condividi'),
+      ),
+    ),
+  );
 
   Future<void> _dopoRisposta(Risposta r, String domanda, bool parla) async {
     final a = _surrexi;
@@ -525,7 +639,16 @@ class _ChatPageState extends State<ChatPage> {
 
   /// Ferma la risposta che sta arrivando.
   void _ferma() {
-    _surrexi?.interrompi();
+    if (_documentoInCorso) {
+      _operazioneDocumento++;
+      setState(() {
+        _msgs.removeWhere((m) => m.pensa);
+        _occupata = _documentoInCorso = false;
+      });
+      _salvaConversazione();
+    } else {
+      _surrexi?.interrompi();
+    }
     _lettore?.ferma();
     _vibra();
   }
@@ -959,7 +1082,7 @@ class _ChatPageState extends State<ChatPage> {
                     mostraTempo: _admin,
                     onTieniPremuto: x.domanda == null ? null : () => _alternaAzioni(x),
                     onRipetiFoto: x.io && x.foto.isNotEmpty ? () => _ripetiFoto(x) : null,
-                    azioni: (!x.io && !x.pensa && !x.inDiretta && x.domanda != null && (x.riprova || identical(_azioniAperte, x)))
+                    azioni: x.documento != null ? _tastoDocumento(x.documento!) : (!x.io && !x.pensa && !x.inDiretta && x.domanda != null && (x.riprova || identical(_azioniAperte, x)))
                         ? _azioni(x, i == ultimaRisposta, completa: identical(_azioniAperte, x))
                         : null,
                   );
@@ -1126,7 +1249,9 @@ class _ChatPageState extends State<ChatPage> {
         color: _t.barra,
         enabled: !_occupata,
         onSelected: (v) async {
-          if (v == 'web') {
+          if (v.startsWith('crea-')) {
+            _preparaDocumento(FormatoDocumento.values.byName(v.substring(5)));
+          } else if (v == 'web') {
             await _surrexi?.archivio.scrivi('ricerca-web', _ricercaWeb ? '0' : '1');
             if (mounted) setState(() {});
           } else if (v == 'file') {
@@ -1140,6 +1265,9 @@ class _ChatPageState extends State<ChatPage> {
           const PopupMenuItem(value: 'galleria', child: Text('Foto dalla galleria (fino a 3)')),
           if (_modo == 'surrexi') const PopupMenuItem(value: 'file', child: Text('File (PDF, Word, Excel, CSV, testo)')),
           if (_modo == 'surrexi') const PopupMenuDivider(),
+          if (_modo == 'surrexi')
+            for (final formato in FormatoDocumento.values)
+              PopupMenuItem(value: 'crea-${formato.name}', child: Text('Crea ${formato.etichetta}')),
           if (_modo == 'surrexi') CheckedPopupMenuItem(value: 'web', checked: _ricercaWeb, child: const Text('Ricerca web')),
         ],
       );
@@ -1325,6 +1453,17 @@ class _ChatPageState extends State<ChatPage> {
               padding: const EdgeInsets.fromLTRB(2, 2, 6, 2),
               child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                 if (_modo != 'surrexi2') _menuAllega(),
+                if (_modo == 'surrexi2')
+                  PopupMenuButton<FormatoDocumento>(
+                    tooltip: 'Crea documento',
+                    enabled: !_occupata,
+                    icon: const Icon(Icons.note_add_outlined),
+                    onSelected: _preparaDocumento,
+                    itemBuilder: (_) => [
+                      for (final formato in FormatoDocumento.values)
+                        PopupMenuItem(value: formato, child: Text('Crea ${formato.etichetta}')),
+                    ],
+                  ),
                 Expanded(
                   child: TextField(
                     controller: _ctl,

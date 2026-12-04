@@ -26,6 +26,7 @@ class Msg {
   bool? voto;
   /// Foto che il messaggio aveva quando è stato salvato (ma non più in memoria).
   final int fotoSalvate;
+  final String? documento;
   Msg(this.io, this.testo,
       {this.nota,
       this.pensa = false,
@@ -36,7 +37,7 @@ class Msg {
       this.fermata = false,
       this.riprova = false,
       this.voto,
-      this.fotoSalvate = 0});
+      this.fotoSalvate = 0, this.documento});
 
   /// Messaggio di Surrexi con la nota giusta secondo da dove arriva la risposta.
   /// 2/12/2026: perché la risposta arriva dalla memoria o dalla piccola rete (pod spento,
@@ -57,9 +58,9 @@ class Msg {
   }
 
   MessaggioSalvato salvato() =>
-      MessaggioSalvato(io, testo, domanda: domanda, ms: ms, foto: foto.isNotEmpty ? foto.length : fotoSalvate);
+      MessaggioSalvato(io, testo, domanda: domanda, ms: ms, foto: foto.isNotEmpty ? foto.length : fotoSalvate, documento: documento);
 
-  static Msg daSalvato(MessaggioSalvato m) => Msg(m.io, m.testo, domanda: m.domanda, ms: m.ms, fotoSalvate: m.foto);
+  static Msg daSalvato(MessaggioSalvato m) => Msg(m.io, m.testo, domanda: m.domanda, ms: m.ms, fotoSalvate: m.foto, documento: m.documento);
 }
 
 /// Pezzo di testo: normale o blocco di codice (tra ```), che ha il tasto copia.

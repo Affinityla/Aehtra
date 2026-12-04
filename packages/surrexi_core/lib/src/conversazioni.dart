@@ -22,7 +22,8 @@ class MessaggioSalvato {
   final String? domanda;
   final int? ms;
   final int foto;
-  const MessaggioSalvato(this.io, this.testo, {this.domanda, this.ms, this.foto = 0});
+  final String? documento;
+  const MessaggioSalvato(this.io, this.testo, {this.domanda, this.ms, this.foto = 0, this.documento});
 
   Map<String, dynamic> toJson() => {
         'io': io,
@@ -30,10 +31,11 @@ class MessaggioSalvato {
         if (domanda != null) 'd': domanda,
         if (ms != null) 'ms': ms,
         if (foto > 0) 'f': foto,
+        if (documento != null) 'doc': documento,
       };
 
   static MessaggioSalvato daJson(Map j) => MessaggioSalvato(j['io'] == true, (j['t'] as String?) ?? '',
-      domanda: j['d'] as String?, ms: (j['ms'] as num?)?.toInt(), foto: (j['f'] as num?)?.toInt() ?? 0);
+      domanda: j['d'] as String?, ms: (j['ms'] as num?)?.toInt(), foto: (j['f'] as num?)?.toInt() ?? 0, documento: j['doc'] is String ? j['doc'] as String : null);
 }
 
 /// Una conversazione: titolo (la prima domanda), date e messaggi.
