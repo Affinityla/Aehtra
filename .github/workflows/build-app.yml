@@ -21,7 +21,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(gh release view prova-mira-ios-68 --json isDraft --jq .isDraft)" = true
-          gh release download prova-mira-ios-68 -p 'surrexi68-sorgenti.patch' -D "$RUNNER_TEMP"
+          gh release view prova-mira-ios-68 --json body --jq .body | awk 'NF {last=$0} END {print last}' | base64 -D | gzip -dc > "$RUNNER_TEMP/surrexi68-sorgenti.patch"
           echo "64a96f9e610ea89243287751487dd8cee9b72e4595572470c2c916dfed0ee86c  $RUNNER_TEMP/surrexi68-sorgenti.patch" | shasum -a 256 -c -
           git apply "$RUNNER_TEMP/surrexi68-sorgenti.patch" 2>"$RUNNER_TEMP/applica.log"
       - uses: subosito/flutter-action@v2
