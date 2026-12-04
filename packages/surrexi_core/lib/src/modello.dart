@@ -255,7 +255,7 @@ class Modello {
   /// riceve il testo scritto finora a ogni nuovo pezzo, e il Future restituisce
   /// la risposta completa alla fine.
   Future<String> chiedi(List<Turno> storia,
-      {void Function(String testoFinora)? onPezzo, String stile = '', int maxToken = 400}) async {
+      {void Function(String testoFinora)? onPezzo, String stile = '', int maxToken = 400, String personalita = 'surrexi'}) async {
     _interrotta = false;
     final conFoto = storia.isNotEmpty && storia.last.io && storia.last.foto.isNotEmpty;
     // 1/12/2026: Surrexi conosce un nome solo se chi scrive glielo dice in chat
@@ -268,8 +268,9 @@ class Modello {
             'Questo nome resta solo sul suo telefono.';
     final corpo = jsonEncode({
       'model': 'surrexi',
+      'personalita': personalita,
       'messages': [
-        {'role': 'system', 'content': istruzioni},
+        {'role': 'system', 'content': personalita == 'allusive' ? 'Sei Allusive, guida agli enigmi e ai casi Detective.' : istruzioni},
         {'role': 'system', 'content': chiScrive},
         // Tono, lunghezza, tipo e lingua scelti nel menu (vedi stile.dart).
         if (stile.isNotEmpty) {'role': 'system', 'content': stile},
@@ -290,7 +291,7 @@ class Modello {
       'temperature': 0.7,
       'max_tokens': maxToken,
     });
-    if (manuale) {
+    if (manuale && personalita == 'surrexi') {
       try {
         final r = await _http
             .post(Uri.parse('$url/v1/chat/completions'), headers: _intestazioniManuali, body: corpo)
@@ -304,7 +305,14 @@ class Modello {
     final r = await _http
         .post(Uri.parse('$serverBase/api/surrexi/chat'), headers: _intestazioniAutomatiche, body: corpo)
         .timeout(const Duration(seconds: 60));
+    _verificaPersonalita(personalita, r);
     return _leggiChat(r);
+  }
+
+  void _verificaPersonalita(String modo, http.BaseResponse r) {
+    if (modo == 'allusive' && r.statusCode < 300 && r.headers['x-surrexi-personalita'] != modo) {
+      throw 'La chat Allusive non è supportata da questo server.';
+    }
   }
 
   /// Chat in streaming: legge gli eventi SSE "data: {choices:[{delta:{content}}]}"
@@ -316,6 +324,7 @@ class Modello {
       ..headers.addAll(_intestazioniAutomatiche)
       ..body = jsonEncode(corpo);
     final r = await _http.send(rq).timeout(const Duration(seconds: 60));
+    _verificaPersonalita(corpo['personalita'] as String, r);
     final tipo = r.headers['content-type'] ?? '';
     if (!tipo.contains('event-stream')) {
       return _leggiChat(await http.Response.fromStream(r).timeout(const Duration(seconds: 60)));

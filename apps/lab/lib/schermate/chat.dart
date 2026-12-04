@@ -50,6 +50,33 @@ class _ChatPageState extends State<ChatPage> {
   String? _statoModello;
   // Conversazione in corso, salvata sul telefono dopo ogni risposta.
   Conversazione? _conv;
+  int _sessione = 0;
+  String get _modo => _surrexi?.personalita ?? 'surrexi';
+  String get _nomeModo => _modo == 'allusive' ? 'Allusive' : 'Surrexi';
+
+  void _cambiaModo(String modo) {
+    final a = _surrexi;
+    if (a == null || modo == _modo) return;
+    _salvaConversazione();
+    _nuovaChat();
+    setState(() => a.personalita = modo);
+    a.archivio.scrivi('chat-personalita', modo);
+  }
+
+  void _cambiaSessione() {
+    _sessione++;
+    _timerPezzo?.cancel();
+    _timerPezzo = null;
+    _pezzoInAttesa = null;
+    _timerRisveglio?.cancel();
+    _conversazione = false;
+    if (_ascolto) Dettatura.ferma();
+    _ascolto = false;
+    _dettato = '';
+    _ctl.clear();
+    _didascalia.clear();
+    _fotoInAttesa.clear();
+  }
   // Voce (30/11/2026): Surrexi legge le risposte ad alta voce; col microfono
   // le si parla. L'interruttore resta salvato sul telefono.
   Lettore? _lettore;
@@ -140,6 +167,7 @@ class _ChatPageState extends State<ChatPage> {
     final imp = Impostazioni(a.archivio);
     setState(() {
       _surrexi = a;
+      a.personalita = a.archivio.leggi('chat-personalita') == 'allusive' ? 'allusive' : 'surrexi';
       _imp = imp;
       // La voce parte spenta: parla solo se chi usa l'app la accende.
       _voceAttiva = a.archivio.leggi('voce-attiva') == '1';
@@ -381,10 +409,12 @@ class _ChatPageState extends State<ChatPage> {
     if (_troppoVeloce()) return;
     final didascalia = foto.isNotEmpty ? _didascalia.text.trim() : '';
     final domanda = didascalia.isEmpty ? q : 'Didascalia della foto: «$didascalia».\n$q';
+    final sessione = _sessione;
     final tastiera = _focus.hasFocus;
     await _lettore?.ferma();
     await _tts?.stop();
     if (_ascolto) await _fermaAscolto(invia: false);
+    if (!mounted || sessione != _sessione) return;
     _vibra();
     if (testo == null) _ctl.clear();
     _imp?.salvaBozza('');
@@ -396,7 +426,7 @@ class _ChatPageState extends State<ChatPage> {
       _azioniAperte = null;
       _msgs.add(Msg(true, domanda, foto: foto));
       _msgs.add(Msg(false,
-          foto.isNotEmpty ? 'Surrexi sta guardando la foto…' : (riguarda ? 'Surrexi riguarda la foto…' : 'Surrexi sta pensando…'),
+          foto.isNotEmpty ? '$_nomeModo sta guardando la foto…' : (riguarda ? '$_nomeModo riguarda la foto…' : '$_nomeModo sta pensando…'),
           pensa: true));
     });
     // La tastiera resta aperta se lo era: si può scrivere subito il messaggio dopo.
@@ -408,10 +438,12 @@ class _ChatPageState extends State<ChatPage> {
     if (parla) await _lettore?.inizia();
     // Streaming: la bolla si riempie mentre Surrexi scrive, e la voce legge
     // ogni frase appena è conclusa.
+    if (sessione != _sessione) return;
     final r = await a.rispondi(domanda,
         foto: [for (final f in foto) 'data:image/jpeg;base64,${base64Encode(f)}'],
         lunghezza: lunghezza,
-        onPezzo: (finora) => _onPezzo(finora, parla));
+        onPezzo: (finora) { if (sessione == _sessione) _onPezzo(finora, parla); });
+    if (sessione != _sessione) return;
     await _dopoRisposta(r, domanda, parla);
   }
 
@@ -505,10 +537,12 @@ class _ChatPageState extends State<ChatPage> {
     setState(() {
       _msgs.remove(x);
       _occupata = true;
-      _msgs.add(Msg(false, 'Surrexi ci riprova…', pensa: true));
+      _msgs.add(Msg(false, '$_nomeModo ci riprova…', pensa: true));
     });
     _giu();
-    final r = await a.rigenera(x.domanda!, onPezzo: (f) => _onPezzo(f, false));
+    final sessione = _sessione;
+    final r = await a.rigenera(x.domanda!, onPezzo: (f) { if (sessione == _sessione) _onPezzo(f, false); });
+    if (sessione != _sessione) return;
     await _dopoRisposta(r, x.domanda!, false);
   }
 
@@ -628,19 +662,20 @@ class _ChatPageState extends State<ChatPage> {
     if (salvabili.isEmpty) return;
     final primo = salvabili.firstWhere((m) => m.io, orElse: () => salvabili.first).testo.replaceAll('\n', ' ');
     final ora = DateTime.now().millisecondsSinceEpoch;
-    final c = _conv ??= Conversazione(Conversazioni.nuovoId(), '', ora, ora, []);
+    final c = _conv ??= Conversazione(Conversazioni.nuovoId(), '', ora, ora, [], personalita: _modo);
     if (c.titolo.isEmpty) c.titolo = primo.length > 60 ? '${primo.substring(0, 60)}…' : primo;
     c.aggiornata = ora;
     c.messaggi
       ..clear()
       ..addAll(salvabili.map((m) => m.salvato()));
     await a.conversazioni.salva(c);
-    await imp.impostaConversazioneAperta(c.id);
+    if (_conv?.id == c.id) await imp.impostaConversazioneAperta(c.id);
   }
 
   void _nuovaChat() {
     final a = _surrexi;
     if (a == null) return;
+    _cambiaSessione();
     a.interrompi();
     a.nuovaChat();
     _lettore?.ferma();
@@ -659,8 +694,10 @@ class _ChatPageState extends State<ChatPage> {
   void _apriConversazione(Conversazione c) {
     final a = _surrexi;
     if (a == null) return;
+    _cambiaSessione();
     a.interrompi();
     a.riprendi(c);
+    a.archivio.scrivi('chat-personalita', c.personalita);
     setState(() {
       _conv = c;
       _occupata = false;
@@ -675,7 +712,7 @@ class _ChatPageState extends State<ChatPage> {
   String _testoChat() {
     final b = StringBuffer();
     for (final m in _msgs.where((m) => !m.pensa)) {
-      b.writeln(m.io ? 'Tu: ${m.testo}' : 'Surrexi: ${m.testo}');
+      b.writeln(m.io ? 'Tu: ${m.testo}' : '$_nomeModo: ${m.testo}');
       b.writeln();
     }
     return b.toString().trim();
@@ -755,8 +792,9 @@ class _ChatPageState extends State<ChatPage> {
       _ascolto = true;
       _dettato = '';
     });
+    final sessione = _sessione;
     await Dettatura.avvia((testo, finito) {
-      if (!mounted || !_ascolto) return;
+      if (!mounted || !_ascolto || sessione != _sessione) return;
       setState(() {
         _dettato = testo;
         _ctl.text = testo;
@@ -767,7 +805,9 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _fermaAscolto({required bool invia}) async {
     if (!_ascolto) return;
+    final sessione = _sessione;
     await Dettatura.ferma();
+    if (sessione != _sessione) return;
     final testo = _dettato.trim();
     if (!mounted) return;
     setState(() => _ascolto = false);
@@ -827,7 +867,6 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   Widget build(BuildContext context) {
-    final m = _surrexi?.memoria;
     final t = _t;
     final scala = _imp?.testo ?? 1.0;
     final ultimaRisposta = _msgs.lastIndexWhere((x) => !x.io && !x.pensa && !x.inDiretta);
@@ -861,45 +900,20 @@ class _ChatPageState extends State<ChatPage> {
           onPressed: () => _chiaveScaffold.currentState?.openDrawer(),
         ),
         titleSpacing: 4,
-        title: GestureDetector(
-          // Il collegamento manuale al modello è roba da admin.
-          onTap: _admin ? _apriCollegamento : null,
-          behavior: HitTestBehavior.opaque,
+        title: PopupMenuButton<String>(
+          tooltip: 'Seleziona personalità: $_nomeModo',
+          initialValue: _modo,
+          onSelected: _cambiaModo,
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'surrexi', child: Text('Surrexi')),
+            PopupMenuItem(value: 'allusive', child: Text('Allusive')),
+          ],
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Image.asset(
-              t.testo.computeLuminance() > 0.5
-                  ? 'assets/grafica/surrexi_segno_chiaro.png'
-                  : 'assets/grafica/surrexi_segno.png',
-              height: 26,
-              excludeFromSemantics: true,
-            ),
-            const SizedBox(width: 5),
-            Text('Surrexi', style: TextStyle(color: t.testo, fontSize: 19, fontWeight: FontWeight.w600)),
-            const SizedBox(width: 8),
-            // accesa/spenta e connessione al modello: solo l'admin (2/12/2026)
-            if (_admin) ...[
-              Container(width: 7, height: 7, decoration: BoxDecoration(color: _coloreStato, shape: BoxShape.circle)),
-              const SizedBox(width: 6),
-              _iconaConnessione(),
-            ],
-            if (_surrexi?.prova ?? false) ...[
-              const SizedBox(width: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                decoration: BoxDecoration(color: kOro.withValues(alpha: .25), borderRadius: BorderRadius.circular(6)),
-                child: const Text('PROVA', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: kOro)),
-              ),
-            ],
-            if (_admin && m != null) ...[
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text('${_statoModello ?? ''}${_aggiornati > 0 ? ' · $_aggiornati file aggiornati' : ''}',
-                    overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: t.testo3)),
-              ),
-            ],
+            Text(_nomeModo), const Icon(Icons.arrow_drop_down),
           ]),
         ),
         actions: [
+          if (_admin) IconButton(tooltip: 'Collegamento al modello · ${_statoModello ?? ""} · $_aggiornati file aggiornati', icon: Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.circle, size: 7, color: _coloreStato), _iconaConnessione()]), onPressed: _apriCollegamento),
           if ((_lettore?.parlando ?? false))
             IconButton(
               icon: Icon(Icons.stop_circle_outlined, color: t.testo2),
@@ -1074,7 +1088,7 @@ class _ChatPageState extends State<ChatPage> {
 
   // Pulsanti rapidi solo per l'admin (1/12/2026): mandano un comando già scritto.
   static const _comandiRapidi = <(String, String)>[
-    ('Riepilogo', 'Fammi il riepilogo di oggi: chat e feedback.'),
+    ('Riepilogo', 'Riepilogo degli enigmi e dei casi Detective'),
     ('Da approvare', 'Quanti feedback sono da approvare?'),
     ('Riaddestra', 'Avvia il riaddestramento ora.'),
     ('Comandi', 'Che comandi hai?'),
@@ -1087,7 +1101,7 @@ class _ChatPageState extends State<ChatPage> {
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           children: [
-            for (final (etichetta, testo) in _comandiRapidi)
+            for (final (etichetta, testo) in _comandiRapidi.where((c) => (_modo == 'allusive') == (c.$1 == 'Riepilogo')))
               Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: ActionChip(

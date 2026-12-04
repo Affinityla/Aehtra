@@ -30,12 +30,14 @@ class Conversazione {
   String titolo;
   final int creata;
   int aggiornata;
+  final String personalita;
   bool archiviata;
   final List<MessaggioSalvato> messaggi;
-  Conversazione(this.id, this.titolo, this.creata, this.aggiornata, this.messaggi, {this.archiviata = false});
+  Conversazione(this.id, this.titolo, this.creata, this.aggiornata, this.messaggi, {this.archiviata = false, this.personalita = 'surrexi'});
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'personalita': personalita,
         'titolo': titolo,
         'creata': creata,
         'aggiornata': aggiornata,
@@ -49,14 +51,16 @@ class Conversazione {
         (j['creata'] as num?)?.toInt() ?? 0,
         (j['aggiornata'] as num?)?.toInt() ?? 0,
         [for (final m in (j['messaggi'] as List? ?? const [])) MessaggioSalvato.daJson(m as Map)],
+        personalita: j['personalita'] == 'allusive' ? 'allusive' : 'surrexi',
         archiviata: j['archiviata'] == true,
       );
 
   /// La conversazione come testo semplice (per esportarla o condividerla).
   String comeTesto() {
+    final nome = personalita == 'allusive' ? 'Allusive' : 'Surrexi';
     final b = StringBuffer('$titolo\n\n');
     for (final m in messaggi) {
-      b.writeln(m.io ? 'Tu: ${m.testo}' : 'Surrexi: ${m.testo}');
+      b.writeln(m.io ? 'Tu: ${m.testo}' : '$nome: ${m.testo}');
       b.writeln();
     }
     return b.toString().trim();

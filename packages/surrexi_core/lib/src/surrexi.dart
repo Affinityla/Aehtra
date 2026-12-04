@@ -127,8 +127,12 @@ class Surrexi {
   /// [foto]: data URL delle foto allegate a questa domanda (al massimo 3).
   /// [lunghezza]: forza la lunghezza solo per questa domanda (per esempio
   /// «una_frase» dal tasto rapido), senza cambiare quella scelta nel menu.
+  int _sessioneChat = 0;
+  String personalita = 'surrexi';
+
   Future<Risposta> rispondi(String domanda,
       {void Function(String testoFinora)? onPezzo, List<String> foto = const [], String? lunghezza}) async {
+    final sessione = _sessioneChat;
     final q = domanda.trim();
     if (q.isEmpty) return const Risposta('', Fonte.nessuna);
     _leggiNome(q);
@@ -149,16 +153,17 @@ class Surrexi {
       try {
         final cronometro = Stopwatch()..start();
         final lung = lunghezza ?? stile.lunghezza;
-        final a = await modello.chiedi(storia,
+        final a = await modello.chiedi(List.of(storia), personalita: personalita,
             onPezzo: onPezzo,
             stile: stile.istruzione(lunghezzaForzata: lung),
             maxToken: switch (lung) { 'una_frase' => 120, 'breve' => 250, 'dettagliata' => 900, _ => 400 });
+        if (sessione != _sessioneChat) return const Risposta('', Fonte.nessuna);
         cronometro.stop();
         final fermata = modello.interrotta;
         // le foto non restano nella cronologia: si riattaccano solo all'ultima domanda
         _togliFoto();
         _ricordaTurno(Turno(false, a));
-        if (prova) return Risposta(a, Fonte.modello, ms: cronometro.elapsedMilliseconds, fermata: fermata);
+        if (prova || personalita == 'allusive') return Risposta(a, Fonte.modello, ms: cronometro.elapsedMilliseconds, fermata: fermata);
         if (!fermata) await memoria.impara(q, a);
         // Qualche scambio precedente (idea "replay conversazione intera"): dà
         // un minimo di contesto al pannello admin oltre alla domanda/risposta
@@ -175,6 +180,7 @@ class Surrexi {
         });
         return Risposta(a, Fonte.modello, ms: cronometro.elapsedMilliseconds, fermata: fermata);
       } catch (e) {
+        if (sessione != _sessioneChat) return const Risposta('', Fonte.nessuna);
         _togliFoto();
         motivo = e is String ? e : _motivoRete(e);
       }
@@ -183,6 +189,7 @@ class Surrexi {
     }
     storia.removeLast();
 
+    if (personalita == 'allusive') return Risposta(motivo, Fonte.nessuna, motivo: motivo);
     final ricordo = memoria.ricorda(q);
     if (ricordo != null) return Risposta(ricordo.a, Fonte.memoria, motivo: motivo);
     // La piccola rete gira sul telefono e può metterci minuti (30/11/2026: la
@@ -220,7 +227,7 @@ class Surrexi {
     // la domanda rifatta riusa le stesse foto senza contare come domanda nuova
     if (_domandeDopoFoto > 0) _domandeDopoFoto--;
     final r = await rispondi(domanda, onPezzo: onPezzo);
-    if (!prova && r.fonte == Fonte.modello) {
+    if (!prova && personalita == 'surrexi' && r.fonte == Fonte.modello) {
       await feedback.aggiungi({'tipo': 'rigenera', 'domanda': senzaNome(domanda), 'risposta': senzaNome(r.testo)});
     }
     return r;
@@ -228,6 +235,7 @@ class Surrexi {
 
   /// Nuova conversazione: Surrexi dimentica la cronologia e le foto.
   void nuovaChat() {
+    _sessioneChat++;
     storia.clear();
     _fotoRecenti = const [];
     _domandeDopoFoto = 0;
@@ -236,6 +244,7 @@ class Surrexi {
   /// Riapre una conversazione salvata: gli ultimi turni tornano nella cronologia.
   void riprendi(Conversazione c) {
     nuovaChat();
+    personalita = c.personalita;
     for (final m in c.messaggi) {
       if (m.testo.trim().isEmpty) continue;
       _ricordaTurno(Turno(m.io, m.testo));
