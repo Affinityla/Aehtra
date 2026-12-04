@@ -1279,7 +1279,7 @@ class _ChatPageState extends State<ChatPage> {
           if (_modo != 'allusive')
             for (final formato in FormatoDocumento.values)
               PopupMenuItem(value: 'crea-${formato.name}', child: Text('Crea ${formato.etichetta}')),
-          if (_modo == 'surrexi') CheckedPopupMenuItem(value: 'web', checked: _ricercaWeb, child: const Text('Ricerca web')),
+          if (_modo != 'allusive') CheckedPopupMenuItem(value: 'web', checked: _ricercaWeb, child: const Text('Ricerca web')),
         ],
       );
 
