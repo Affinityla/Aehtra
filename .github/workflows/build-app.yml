@@ -3,7 +3,7 @@ name: build-app
 on:
   workflow_dispatch: {}
   push:
-    branches: [feature/allegati-surrexi-2]
+    branches: [fix/surrexi-ricerca-web-63]
 permissions:
   contents: write
 jobs:
