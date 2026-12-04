@@ -38,7 +38,7 @@ workflows:
           set -e
           # come su GitHub: dipendenze iOS con CocoaPods (con Swift Package Manager la compilazione senza firma fallisce)
           flutter config --no-enable-swift-package-manager
-          flutter create --platforms=android,ios --org com.affinityla --project-name surrexi .
+          flutter create --platforms=android,ios --org com.cindrime --project-name surrexi .
       - name: Nome app, permessi, Firebase e accesso Google
         working_directory: apps/lab
         script: |
@@ -49,7 +49,7 @@ workflows:
           /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Surrexi usa la fotocamera solo quando scatti una foto da mostrarle.'" $P || true
           /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'Surrexi apre la galleria solo per le foto che scegli di mostrarle.'" $P || true
           sed -i '' "s/^# platform :ios.*/platform :ios, '13.0'/" ios/Podfile 2>/dev/null || true
-          test "$(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' firebase/GoogleService-Info.plist)" = com.affinityla.surrexi
+          test "$(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' firebase/GoogleService-Info.plist)" = com.cindrime.surrexi
           cp firebase/GoogleService-Info.plist ios/Runner/GoogleService-Info.plist
           REVERSED=$(/usr/libexec/PlistBuddy -c "Print :REVERSED_CLIENT_ID" firebase/GoogleService-Info.plist)
           CLIENTID=$(/usr/libexec/PlistBuddy -c "Print :CLIENT_ID" firebase/GoogleService-Info.plist)

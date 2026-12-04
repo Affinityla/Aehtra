@@ -34,7 +34,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: { channel: stable }
       - name: Genera i file Android
-        run: flutter create --platforms=android,ios --org com.affinityla --project-name surrexi .
+        run: flutter create --platforms=android,ios --org com.cindrime --project-name surrexi .
       - name: Permessi e nome
         run: |
           sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' android/app/src/main/AndroidManifest.xml
@@ -98,7 +98,7 @@ jobs:
       - name: Niente Swift Package Manager
         run: flutter config --no-enable-swift-package-manager
       - name: Genera i file iOS
-        run: flutter create --platforms=android,ios --org com.affinityla --project-name surrexi .
+        run: flutter create --platforms=android,ios --org com.cindrime --project-name surrexi .
       - name: Nome app
         run: /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Surrexi" ios/Runner/Info.plist
       - name: Microfono e voce (parlare con Surrexi)
@@ -111,7 +111,7 @@ jobs:
           sed -i '' "s/^# platform :ios.*/platform :ios, '13.0'/" ios/Podfile 2>/dev/null || true
       - name: Collega Firebase (notifiche push)
         run: |
-          test "$(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' firebase/GoogleService-Info.plist)" = com.affinityla.surrexi
+          test "$(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' firebase/GoogleService-Info.plist)" = com.cindrime.surrexi
           cp firebase/GoogleService-Info.plist ios/Runner/GoogleService-Info.plist
       - name: Schema URL per "Accedi con Google"
         run: |
