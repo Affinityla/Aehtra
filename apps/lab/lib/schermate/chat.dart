@@ -458,7 +458,7 @@ class _ChatPageState extends State<ChatPage> {
     // Parla solo se chi usa l'app l'ha chiesto: altoparlante acceso o
     // conversazione a voce in corso.
     final parla = (_voceAttiva || _conversazione) && a.modello.voceDisponibile;
-    if (parla) await _lettore?.inizia();
+    if (parla) await _lettore?.inizia(frasiIntere: _modo == 'surrexi2');
     // Streaming: la bolla si riempie mentre Surrexi scrive, e la voce legge
     // ogni frase appena è conclusa.
     if (sessione != _sessione) return;
@@ -757,7 +757,7 @@ class _ChatPageState extends State<ChatPage> {
     final a = _surrexi;
     if (a == null) return;
     if (a.modello.voceDisponibile && _lettore != null) {
-      final errore = await _lettore!.leggi(x.testo);
+      final errore = await _lettore!.leggi(x.testo, frasiIntere: _modo == 'surrexi2');
       if (errore == null) return;
       a.modello.voceDisponibile = false;
     }

@@ -141,8 +141,8 @@ class Lettore {
 
   /// Legge [testo] ad alta voce tutto insieme. Restituisce un messaggio
   /// d'errore se la voce non è disponibile, altrimenti null a lettura finita.
-  Future<String?> leggi(String testo) async {
-    await inizia();
+  Future<String?> leggi(String testo, {bool frasiIntere = false}) async {
+    await inizia(frasiIntere: frasiIntere);
     aggiungi(testo);
     return concludi();
   }
@@ -153,12 +153,14 @@ class Lettore {
   // ancora scrivendo il resto.
   final List<_Frase> _coda = [];
   int _consumato = 0;
+  bool _frasiIntere = false;
   bool _chiusa = true;
   Completer<void>? _novita;
   Completer<String?>? _finito;
 
-  Future<void> inizia() async {
+  Future<void> inizia({bool frasiIntere = false}) async {
     await ferma();
+    _frasiIntere = frasiIntere;
     _giro++;
     _segnalaStop();
     _coda.clear();
@@ -179,7 +181,7 @@ class Lettore {
       if (m.isEmpty) {
         // 2/12/2026: per il primissimo pezzo basta una virgola dopo almeno 25 caratteri:
         // la voce parte senza aspettare la fine di una frase lunga
-        final v = _consumato == 0 ? RegExp(r'[,;:]\s').allMatches(nuovo).where((x) => x.end >= 25).firstOrNull : null;
+        final v = !_frasiIntere && _consumato == 0 ? RegExp(r'[,;:]\s').allMatches(nuovo).where((x) => x.end >= 25).firstOrNull : null;
         if (v == null) return;
         fine = v.end;
       } else {
@@ -190,7 +192,7 @@ class Lettore {
     final pezzo = nuovo.substring(0, fine);
     final prima = _consumato == 0;
     _consumato += fine;
-    _coda.addAll(frasi(pezzo, primaCorta: prima).map(_Frase.new));
+    _coda.addAll(frasi(pezzo, primaCorta: prima && !_frasiIntere).map(_Frase.new));
     _prepara();
     _segnala();
   }

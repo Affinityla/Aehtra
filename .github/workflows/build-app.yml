@@ -24,7 +24,7 @@ jobs:
         run: |
           flutter pub get
           flutter analyze --no-fatal-infos
-          flutter test test/personalita_test.dart test/documenti_chat_test.dart test/allegati_surrexi2_test.dart
+          flutter test test/personalita_test.dart test/documenti_chat_test.dart test/allegati_surrexi2_test.dart test/voce_surrexi2_test.dart
   android:
     needs: verifica
     if: false # disattivato: per ora si lavora solo su iOS
