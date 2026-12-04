@@ -270,7 +270,7 @@ class Modello {
       'model': 'surrexi',
       'personalita': personalita,
       'messages': [
-        {'role': 'system', 'content': personalita == 'allusive' ? 'Sei Allusive, guida agli enigmi e ai casi Detective.' : istruzioni},
+        {'role': 'system', 'content': switch (personalita) { 'allusive' => 'Sei Allusive, guida agli enigmi e ai casi Detective.', 'surrexi2' => 'Sei Surrexi 2.0, basata su Qwen4.', _ => istruzioni }},
         {'role': 'system', 'content': chiScrive},
         // Tono, lunghezza, tipo e lingua scelti nel menu (vedi stile.dart).
         if (stile.isNotEmpty) {'role': 'system', 'content': stile},
@@ -280,7 +280,7 @@ class Modello {
             'role': storia[i].io ? 'user' : 'assistant',
             // Le foto partono solo con l'ultimo messaggio (Surrexi le riattacca
             // da sola alle domande che seguono, vedi surrexi.dart).
-            'content': storia[i].foto.isNotEmpty && i == storia.length - 1
+            'content': personalita != 'surrexi2' && storia[i].foto.isNotEmpty && i == storia.length - 1
                 ? [
                     {'type': 'text', 'text': storia[i].testo},
                     for (final f in storia[i].foto) {'type': 'image_url', 'image_url': {'url': f}},
@@ -303,14 +303,18 @@ class Modello {
     }
     if (onPezzo != null) return _chiediInStreaming(corpo, onPezzo);
     final r = await _http
-        .post(Uri.parse('$serverBase/api/surrexi/chat'), headers: _intestazioniAutomatiche, body: corpo)
+        .post(Uri.parse('$serverBase${_rottaChat(personalita)}'), headers: _intestazioniAutomatiche, body: corpo)
         .timeout(const Duration(seconds: 60));
     _verificaPersonalita(personalita, r);
     return _leggiChat(r);
   }
 
+  String _rottaChat(String modo) =>
+      modo == 'surrexi2' ? '/api/surrexi/chat-qwen4' : '/api/surrexi/chat';
+
   void _verificaPersonalita(String modo, http.BaseResponse r) {
-    if (modo == 'allusive' && r.statusCode < 300 && r.headers['x-surrexi-personalita'] != modo) {
+    if (modo != 'surrexi' && r.statusCode < 300 && r.headers['x-surrexi-personalita'] != modo) {
+      if (modo == 'surrexi2') throw 'Surrexi 2.0 non è ancora disponibile su questo server.';
       throw 'La chat Allusive non è supportata da questo server.';
     }
   }
@@ -320,7 +324,7 @@ class Modello {
   /// sta caricando, errore), lo si legge come una risposta intera.
   Future<String> _chiediInStreaming(String corpoJson, void Function(String) onPezzo) async {
     final corpo = jsonDecode(corpoJson) as Map<String, dynamic>..['stream'] = true;
-    final rq = http.Request('POST', Uri.parse('$serverBase/api/surrexi/chat'))
+    final rq = http.Request('POST', Uri.parse('$serverBase${_rottaChat(corpo['personalita'] as String)}'))
       ..headers.addAll(_intestazioniAutomatiche)
       ..body = jsonEncode(corpo);
     final r = await _http.send(rq).timeout(const Duration(seconds: 60));

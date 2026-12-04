@@ -52,7 +52,7 @@ class _ChatPageState extends State<ChatPage> {
   Conversazione? _conv;
   int _sessione = 0;
   String get _modo => _surrexi?.personalita ?? 'surrexi';
-  String get _nomeModo => _modo == 'allusive' ? 'Allusive' : 'Surrexi';
+  String get _nomeModo => nomePersonalitaChat(_modo);
 
   void _cambiaModo(String modo) {
     final a = _surrexi;
@@ -168,7 +168,7 @@ class _ChatPageState extends State<ChatPage> {
     final imp = Impostazioni(a.archivio);
     setState(() {
       _surrexi = a;
-      a.personalita = a.archivio.leggi('chat-personalita') == 'allusive' ? 'allusive' : 'surrexi';
+      a.personalita = normalizzaPersonalitaChat(a.archivio.leggi('chat-personalita'));
       _imp = imp;
       // La voce parte spenta: parla solo se chi usa l'app la accende.
       _voceAttiva = a.archivio.leggi('voce-attiva') == '1';
@@ -908,6 +908,7 @@ class _ChatPageState extends State<ChatPage> {
           itemBuilder: (_) => const [
             PopupMenuItem(value: 'surrexi', child: Text('Surrexi')),
             PopupMenuItem(value: 'allusive', child: Text('Allusive')),
+            PopupMenuItem(value: 'surrexi2', child: Text('Surrexi 2.0')),
           ],
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Text(_nomeModo), const Icon(Icons.arrow_drop_down),
@@ -967,7 +968,7 @@ class _ChatPageState extends State<ChatPage> {
           ),
           if (_risveglio && _admin) _bannerRisveglio(),
           if (_offline && !_risveglio) _bannerOffline(),
-          if (_admin) _pulsantiAdmin(),
+          if (_admin && _modo != 'surrexi2') _pulsantiAdmin(),
           KeyedSubtree(
             key: _chiaveBarra,
             child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -989,7 +990,7 @@ class _ChatPageState extends State<ChatPage> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Sono $_nomeModo.', style: TextStyle(fontSize: 22 * scala, fontWeight: FontWeight.w600, color: t.testo)),
         const SizedBox(height: 4),
-        Text('Scrivimi qui sotto, mandami una foto o scegli da dove partire.',
+        Text(_modo == 'surrexi2' ? 'Prova Qwen4 in una chat di solo testo.' : 'Scrivimi qui sotto, mandami una foto o scegli da dove partire.',
             style: TextStyle(fontSize: 15 * scala, color: t.testo3)),
         const SizedBox(height: 16),
         Wrap(spacing: 8, runSpacing: 8, children: [
@@ -1322,7 +1323,7 @@ class _ChatPageState extends State<ChatPage> {
               decoration: BoxDecoration(color: t.barra, borderRadius: BorderRadius.circular(26)),
               padding: const EdgeInsets.fromLTRB(2, 2, 6, 2),
               child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                _menuAllega(),
+                if (_modo != 'surrexi2') _menuAllega(),
                 Expanded(
                   child: TextField(
                     controller: _ctl,

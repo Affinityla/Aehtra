@@ -2,6 +2,8 @@ name: build-app
 # Dal 2/12/2026 le build partono da Codemagic (codemagic.yaml): qui solo a mano.
 on:
   workflow_dispatch: {}
+  push:
+    branches: [feature/surrexi-2-qwen4]
 permissions:
   contents: write
 jobs:
@@ -22,6 +24,7 @@ jobs:
         run: |
           flutter pub get
           flutter analyze --no-fatal-infos
+          flutter test test/personalita_test.dart
   android:
     needs: verifica
     if: false # disattivato: per ora si lavora solo su iOS

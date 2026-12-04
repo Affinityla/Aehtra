@@ -66,6 +66,14 @@ void main() {
     await tester.tap(find.text('Surrexi').last);
     await tester.pumpAndSettle();
     expect(find.text('Riepilogo'), findsNothing);
+    await tester.tap(find.byTooltip('Seleziona personalità: Surrexi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Surrexi 2.0').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Sono Surrexi 2.0.'), findsOneWidget);
+    expect(find.text('Riepilogo'), findsNothing);
+    expect(find.text('Riaddestra'), findsNothing);
+    expect(find.byTooltip('Allega'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 2));
   });

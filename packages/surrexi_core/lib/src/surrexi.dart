@@ -163,7 +163,7 @@ class Surrexi {
         // le foto non restano nella cronologia: si riattaccano solo all'ultima domanda
         _togliFoto();
         _ricordaTurno(Turno(false, a));
-        if (prova || personalita == 'allusive') return Risposta(a, Fonte.modello, ms: cronometro.elapsedMilliseconds, fermata: fermata);
+        if (prova || personalita != 'surrexi') return Risposta(a, Fonte.modello, ms: cronometro.elapsedMilliseconds, fermata: fermata);
         if (!fermata) await memoria.impara(q, a);
         // Qualche scambio precedente (idea "replay conversazione intera"): dà
         // un minimo di contesto al pannello admin oltre alla domanda/risposta
@@ -189,7 +189,7 @@ class Surrexi {
     }
     storia.removeLast();
 
-    if (personalita == 'allusive') return Risposta(motivo, Fonte.nessuna, motivo: motivo);
+    if (personalita != 'surrexi') return Risposta(motivo, Fonte.nessuna, motivo: motivo);
     final ricordo = memoria.ricorda(q);
     if (ricordo != null) return Risposta(ricordo.a, Fonte.memoria, motivo: motivo);
     // La piccola rete gira sul telefono e può metterci minuti (30/11/2026: la

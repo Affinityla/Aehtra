@@ -2,6 +2,18 @@ import 'dart:convert';
 import 'dart:math';
 import 'archivio.dart';
 
+String normalizzaPersonalitaChat(Object? valore) => switch (valore) {
+  'allusive' => 'allusive',
+  'surrexi2' => 'surrexi2',
+  _ => 'surrexi',
+};
+
+String nomePersonalitaChat(String modo) => switch (modo) {
+  'allusive' => 'Allusive',
+  'surrexi2' => 'Surrexi 2.0',
+  _ => 'Surrexi',
+};
+
 /// Un messaggio salvato sul telefono (senza le foto, che pesano troppo:
 /// resta solo il segno che c'erano).
 class MessaggioSalvato {
@@ -51,13 +63,13 @@ class Conversazione {
         (j['creata'] as num?)?.toInt() ?? 0,
         (j['aggiornata'] as num?)?.toInt() ?? 0,
         [for (final m in (j['messaggi'] as List? ?? const [])) MessaggioSalvato.daJson(m as Map)],
-        personalita: j['personalita'] == 'allusive' ? 'allusive' : 'surrexi',
+        personalita: normalizzaPersonalitaChat(j['personalita']),
         archiviata: j['archiviata'] == true,
       );
 
   /// La conversazione come testo semplice (per esportarla o condividerla).
   String comeTesto() {
-    final nome = personalita == 'allusive' ? 'Allusive' : 'Surrexi';
+    final nome = nomePersonalitaChat(personalita);
     final b = StringBuffer('$titolo\n\n');
     for (final m in messaggi) {
       b.writeln(m.io ? 'Tu: ${m.testo}' : '$nome: ${m.testo}');
