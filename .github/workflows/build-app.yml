@@ -3,7 +3,7 @@ name: build-app
 on:
   workflow_dispatch: {}
   push:
-    branches: [feature/documenti-chat]
+    branches: [feature/allegati-surrexi-2]
 permissions:
   contents: write
 jobs:
@@ -24,7 +24,7 @@ jobs:
         run: |
           flutter pub get
           flutter analyze --no-fatal-infos
-          flutter test test/personalita_test.dart test/documenti_chat_test.dart
+          flutter test test/personalita_test.dart test/documenti_chat_test.dart test/allegati_surrexi2_test.dart
   android:
     needs: verifica
     if: false # disattivato: per ora si lavora solo su iOS

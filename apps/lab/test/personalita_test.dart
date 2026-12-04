@@ -73,7 +73,14 @@ void main() {
     expect(find.text('Sono Surrexi 2.0.'), findsOneWidget);
     expect(find.text('Riepilogo'), findsNothing);
     expect(find.text('Riaddestra'), findsNothing);
-    expect(find.byTooltip('Allega'), findsNothing);
+    expect(find.byTooltip('Allega'), findsOneWidget);
+    await tester.tap(find.byTooltip('Allega'));
+    await tester.pumpAndSettle();
+    expect(find.text('Scatta una foto'), findsOneWidget);
+    expect(find.text('Foto dalla galleria'), findsOneWidget);
+    expect(find.text('File (PDF, Word, Excel, CSV, testo)'), findsOneWidget);
+    await tester.tapAt(const Offset(400, 35));
+    await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 2));
   });

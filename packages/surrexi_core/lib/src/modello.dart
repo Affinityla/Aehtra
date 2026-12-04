@@ -280,7 +280,7 @@ class Modello {
             'role': storia[i].io ? 'user' : 'assistant',
             // Le foto partono solo con l'ultimo messaggio (Surrexi le riattacca
             // da sola alle domande che seguono, vedi surrexi.dart).
-            'content': personalita != 'surrexi2' && storia[i].foto.isNotEmpty && i == storia.length - 1
+            'content': storia[i].foto.isNotEmpty && i == storia.length - 1
                 ? [
                     {'type': 'text', 'text': storia[i].testo},
                     for (final f in storia[i].foto) {'type': 'image_url', 'image_url': {'url': f}},
