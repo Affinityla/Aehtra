@@ -43,6 +43,28 @@ class PodDuale(unittest.TestCase):
                 self.assertEqual(r.json(),{'modello':'Qwen4'})
                 self.assertEqual(richiesta.call_args.args[0].full_url,'http://127.0.0.1:8086/v1/chat/completions')
 
+    def test_thunder_verifica_entrambi_i_modelli_e_il_percorso_privato(self):
+        import io
+        spec = importlib.util.spec_from_file_location('server_thunder_test', POD/'aehtra_server.py')
+        modulo = importlib.util.module_from_spec(spec)
+        env = {'SURREXI_DUALE':'1', 'SURREXI2_TOKEN':'seconda', 'SURREXI_THUNDER_PATH':'classica'}
+        with patch.dict(os.environ, env):
+            with patch.dict(sys.modules, {'torch':MagicMock(), 'transformers':MagicMock()}), patch('threading.Thread.start'):
+                spec.loader.exec_module(modulo)
+            with TestClient(modulo.app) as client, patch.object(modulo,'_stato_voce',return_value={}):
+                self.assertEqual(client.get('/salute').status_code,404)
+                self.assertEqual(client.get('/classica/salute').status_code,200)
+                self.assertEqual(client.get('/classica/lotto/avvia').status_code,404)
+                url='/v1/surrexi2/pronto'
+                self.assertEqual(client.get(url).status_code,403)
+                headers={'x-surrexi2-token':'seconda'}
+                self.assertEqual(client.get(url,headers=headers).status_code,503)
+                modulo._stato['pronto']=True
+                with patch.object(modulo.urllib.request,'urlopen',return_value=io.BytesIO(b'{"data":[{"id":"altro"}]}')):
+                    self.assertEqual(client.get(url,headers=headers).status_code,503)
+                with patch.object(modulo.urllib.request,'urlopen',return_value=io.BytesIO(b'{"data":[{"id":"Qwen4-35B-A3B"}]}')):
+                    self.assertEqual(client.get(url,headers=headers).json(),{'surrexi':True,'qwen4':True})
+
     def test_gateway_rifiuta_chiave_di_altro_pod(self):
         app = FastAPI()
         app.include_router(gateway.router)
