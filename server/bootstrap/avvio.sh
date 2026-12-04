@@ -10,8 +10,15 @@ for f in aehtra_server.py aehtra_adattatore.py surrexi2_proxy_vision.py surrexi2
   test -s "$f.tmp"
   mv "$f.tmp" "$f"
 done
+# Ubuntu può proteggere il Python di sistema. Sul template Thunder si usa un
+# ambiente isolato che può riutilizzare PyTorch già installato nell'immagine.
+if [[ -n ${SURREXI_THUNDER_PATH:-} ]]; then
+  runtime=/workspace/aehtra/venv-inferenza
+  [[ -x "$runtime/bin/python3" ]] || python3 -m venv --system-site-packages "$runtime"
+  export PATH="$runtime/bin:$PATH"
+fi
 python3 -c 'import torch, fastapi, uvicorn, transformers, accelerate, bitsandbytes, peft, sentencepiece, PIL' 2>/dev/null ||
-  python3 -m pip install fastapi uvicorn transformers accelerate bitsandbytes peft sentencepiece pillow
+  python3 -m pip install torch fastapi uvicorn transformers accelerate bitsandbytes peft sentencepiece pillow
 python3 aehtra_adattatore.py scarica
 ADATTATORE=/workspace/aehtra/adattatori/affinity ADATTATORE_C=affinity python3 aehtra_adattatore.py scarica
 if [[ ${AEHTRA_VOCE:-1} == 1 ]]; then bash voce_avvia.sh >>/workspace/aehtra/voce.log 2>&1 & fi
