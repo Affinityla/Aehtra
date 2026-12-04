@@ -4,21 +4,27 @@ Il pannello Admin → Pod mostra il costo orario di GPU, vCPU e disco prima dell
 
 ## Preparare il template una volta
 
-Il template privato si prepara su una VM Thunder base con Ubuntu, CUDA, PyTorch, Python, Git, curl e gli strumenti di compilazione. Creare la VM genera costi. Nella VM, dalla copia di questo ramo, installare il servizio.
+1. In Thunder Compute → Instances, creare una sola VM base Ubuntu con PyTorch e CUDA nel workspace principale. Una GPU e il disco incluso bastano per preparare il template. **L’addebito della VM parte alla creazione.**
+2. Aprire il terminale della VM da Thunder, oppure usare il comando SSH mostrato da Connect. Copiare qui il pacchetto di configurazione scaricato, estrarlo ed eseguire il comando.
 
 ```bash
-sudo apt-get install -y python3-cryptography python3-venv build-essential cmake
-sudo install -Dm644 server/bootstrap/thunder-init.py /opt/surrexi/thunder-init.py
-sudo install -Dm644 server/bootstrap/surrexi-thunder.service /etc/systemd/system/surrexi-thunder.service
-sudo systemctl daemon-reload
-sudo systemctl enable surrexi-thunder.service
+sudo bash prepara-template.sh
 ```
 
-Creare lo snapshot privato della VM pulita prima del primo avvio del servizio. Il file /var/lib/surrexi/runtime.json deve essere assente. Escludere chiavi personali, credenziali e dati di chat dall’immagine. Il Worker fornisce a Thunder una chiave pubblica nuova a ogni acquisto. Il servizio verifica la firma prima di accettare i token di inferenza. Il servizio riparte da solo a ogni avvio della VM.
+3. Alla scritta **Template predisposto**, nella console Thunder scegliere **Create snapshot**, usare il nome **surrexi-duale-v1** e attendere **READY**. Lo snapshot ha una propria tariffa di archiviazione. La VM di preparazione rimane a pagamento finché è presente. Una volta verificato lo snapshot, si può eliminarla dalla console.
+
+Lo snapshot va creato dalla VM pulita prima del primo avvio del servizio. Il file /var/lib/surrexi/runtime.json deve essere assente. Escludere chiavi personali, credenziali e dati di chat dall’immagine. Il Worker fornisce a Thunder una chiave pubblica nuova a ogni acquisto. Il servizio verifica la firma prima di accettare i token di inferenza. Il servizio riparte da solo a ogni avvio della VM.
 
 ## Collegare Cloudflare
 
 Nel Worker **aehtra**, impostare **THUNDER_API_TOKEN** come secret del workspace Thunder. Impostare **THUNDER_SNAPSHOT** al nome esatto dello snapshot READY. Queste impostazioni si possono inserire nella dashboard Cloudflare. Il token deve consentire la lettura degli snapshot e la creazione, configurazione delle porte e cancellazione delle istanze nel workspace. Nessuna credenziale Thunder va nell’app. Se il template manca dal catalogo il server blocca l’acquisto.
+
+## Prima istanza acquistata nell’app
+
+1. Installare la build 66 su iPhone con la stessa firma della build precedente e accedere come amministratore.
+2. Aprire **Pannello admin → Pod → Acquista su Thunder Compute**. Scegliere la GPU e verificare il costo orario con il disco incluso nel preventivo. La conferma **Acquista** avvia un nuovo addebito.
+3. Il server apre le porte Thunder, configura la VM tramite firma, ripristina gli adattatori e scarica i pesi di Qwen4. Il pannello aggiorna lo stato anche riaprendo l’app. Lo stato **Entrambe le chatbot sono su…** indica che è avvenuto il passaggio.
+4. Su iPhone inviare una domanda a ciascuna chatbot. Provare una foto con Surrexi 2.0 e riaprire una conversazione esistente. Il vecchio pod resta disponibile e conserva il suo ciclo di fatturazione.
 
 ## Verificare e tornare indietro
 
