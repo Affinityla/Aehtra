@@ -911,7 +911,8 @@ class _ChatPageState extends State<ChatPage> {
             PopupMenuItem(value: 'surrexi2', child: Text('Surrexi 2.0')),
           ],
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Text(_nomeModo), const Icon(Icons.arrow_drop_down),
+            Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(_nomeModo))),
+            const Icon(Icons.arrow_drop_down),
           ]),
         ),
         actions: [
