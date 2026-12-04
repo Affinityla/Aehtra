@@ -59,6 +59,8 @@ void main() {
     expect(find.text('Riepilogo'), findsOneWidget);
     expect(find.text('Messaggio storico'), findsNothing);
     expect(find.text('Riaddestra'), findsNothing);
+    expect(find.text('Sono Allusive.'), findsOneWidget);
+    expect(find.text('Sono Surrexi.'), findsNothing);
     await tester.tap(find.byTooltip('Seleziona personalità: Allusive'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Surrexi').last);

@@ -69,6 +69,7 @@ class _ChatPageState extends State<ChatPage> {
     _timerPezzo = null;
     _pezzoInAttesa = null;
     _timerRisveglio?.cancel();
+    _risveglio = false;
     _conversazione = false;
     if (_ascolto) Dettatura.ferma();
     _ascolto = false;
@@ -986,13 +987,13 @@ class _ChatPageState extends State<ChatPage> {
     return Padding(
       padding: const EdgeInsets.only(top: 24),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Sono Surrexi.', style: TextStyle(fontSize: 22 * scala, fontWeight: FontWeight.w600, color: t.testo)),
+        Text('Sono $_nomeModo.', style: TextStyle(fontSize: 22 * scala, fontWeight: FontWeight.w600, color: t.testo)),
         const SizedBox(height: 4),
         Text('Scrivimi qui sotto, mandami una foto o scegli da dove partire.',
             style: TextStyle(fontSize: 15 * scala, color: t.testo3)),
         const SizedBox(height: 16),
         Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final s in _sug)
+          for (final s in (_modo == 'allusive' ? const ['Proponimi un enigma', 'Come gioco a Detective?'] : _sug))
             ActionChip(
               label: Text(s, style: TextStyle(fontSize: 13.5, color: t.testo2)),
               backgroundColor: Colors.transparent,
@@ -1031,18 +1032,18 @@ class _ChatPageState extends State<ChatPage> {
             ),
           ),
         if (completa) ...[
-        tasto(x.voto == true ? Icons.thumb_up_alt : Icons.thumb_up_alt_outlined, 'Buona risposta', () => _vota(x, true),
+        if (_modo == 'surrexi') tasto(x.voto == true ? Icons.thumb_up_alt : Icons.thumb_up_alt_outlined, 'Buona risposta', () => _vota(x, true),
             colore: x.voto == true ? kViola : null),
-        tasto(x.voto == false ? Icons.thumb_down_alt : Icons.thumb_down_alt_outlined, 'Risposta da migliorare', () => _vota(x, false),
+        if (_modo == 'surrexi') tasto(x.voto == false ? Icons.thumb_down_alt : Icons.thumb_down_alt_outlined, 'Risposta da migliorare', () => _vota(x, false),
             colore: x.voto == false ? Colors.orangeAccent : null),
         tasto(Icons.copy_rounded, 'Copia', () => _copia(x.testo)),
         tasto(Icons.ios_share, 'Condividi', () => _condividi(x.testo)),
         tasto(Icons.volume_up_outlined, 'Ascolta', () => _ascoltaRisposta(x)),
         if (ultima && !x.riprova) tasto(Icons.refresh_rounded, 'Chiedi di nuovo', _occupata ? null : () => _rigenera(x)),
-        tasto(Icons.check_circle_outline, 'È giusta', () => _giusta(x)),
-        tasto(Icons.edit_outlined, 'Correggi', () => _correggi(x)),
-        tasto(Icons.flag_outlined, 'Segnala', () => _segnala(x)),
-        if (_admin && ultima)
+        if (_modo == 'surrexi') tasto(Icons.check_circle_outline, 'È giusta', () => _giusta(x)),
+        if (_modo == 'surrexi') tasto(Icons.edit_outlined, 'Correggi', () => _correggi(x)),
+        if (_modo == 'surrexi') tasto(Icons.flag_outlined, 'Segnala', () => _segnala(x)),
+        if (_admin && ultima && _modo == 'surrexi')
           tasto(Icons.help_outline, 'Perché? (admin)',
               _occupata ? null : () => _invia('Perché hai risposto così? Da dove prendi queste informazioni?')),
         ],
@@ -1135,13 +1136,14 @@ class _ChatPageState extends State<ChatPage> {
         itemBuilder: (_) => [
           const PopupMenuItem(value: 'fotocamera', child: Text('Scatta una foto')),
           const PopupMenuItem(value: 'galleria', child: Text('Foto dalla galleria (fino a 3)')),
-          const PopupMenuItem(value: 'file', child: Text('File (PDF, Word, Excel, CSV, testo)')),
-          const PopupMenuDivider(),
-          CheckedPopupMenuItem(value: 'web', checked: _ricercaWeb, child: const Text('Ricerca web')),
+          if (_modo == 'surrexi') const PopupMenuItem(value: 'file', child: Text('File (PDF, Word, Excel, CSV, testo)')),
+          if (_modo == 'surrexi') const PopupMenuDivider(),
+          if (_modo == 'surrexi') CheckedPopupMenuItem(value: 'web', checked: _ricercaWeb, child: const Text('Ricerca web')),
         ],
       );
 
   Future<void> _scegliFoto(ImageSource origine) async {
+    final sessione = _sessione;
     final posto = 3 - _fotoInAttesa.length;
     if (posto <= 0) {
       _avviso('Al massimo 3 foto per messaggio.');
@@ -1159,7 +1161,7 @@ class _ChatPageState extends State<ChatPage> {
       if (scelte.isEmpty) return;
       if (scelte.length > posto) _avviso('Ne ho prese $posto: al massimo 3 foto per messaggio.');
       final dati = <Uint8List>[for (final x in scelte.take(posto)) await x.readAsBytes()];
-      if (!mounted) return;
+      if (!mounted || sessione != _sessione) return;
       setState(() => _fotoInAttesa.addAll(dati)); // si vede l'anteprima: nessun avviso in basso
     } catch (_) {
       _avviso('Non riesco ad aprire le foto: controlla i permessi dell\'app.');
@@ -1167,17 +1169,19 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _ritaglia(int i) async {
+    final sessione = _sessione;
     final nuova = await ritagliaFoto(context, _fotoInAttesa[i]);
-    if (nuova != null && mounted && i < _fotoInAttesa.length) setState(() => _fotoInAttesa[i] = nuova);
+    if (nuova != null && mounted && sessione == _sessione && i < _fotoInAttesa.length) setState(() => _fotoInAttesa[i] = nuova);
   }
 
   Future<void> _scegliFile() async {
+    final sessione = _sessione;
     final a = _surrexi;
     if (a == null) return;
     try {
       final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: LettoreFile.estensioni, withData: true);
       final f = r?.files.single;
-      if (f == null || f.bytes == null) return;
+      if (sessione != _sessione || f == null || f.bytes == null) return;
       if (f.size > 15 * 1024 * 1024) {
         _avviso('File troppo grande (massimo 15 MB).');
         return;
@@ -1190,14 +1194,14 @@ class _ChatPageState extends State<ChatPage> {
       _giu();
       final testo = LettoreFile.leggi(f.name, f.bytes!);
       final esito = await a.modello.mandaFile(f.name, testo);
-      if (!mounted) return;
+      if (!mounted || sessione != _sessione) return;
       setState(() {
         _msgs.removeWhere((x) => x.pensa);
         _msgs.add(Msg(false, esito));
         _occupata = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || sessione != _sessione) return;
       setState(() {
         _msgs.removeWhere((x) => x.pensa);
         _msgs.add(Msg(false, e is String ? e : 'Non sono riuscita a leggere il file.'));
@@ -1337,7 +1341,7 @@ class _ChatPageState extends State<ChatPage> {
                           ? 'Ti ascolto…'
                           : (_conversazione
                               ? 'Conversazione a voce…'
-                              : (_fotoInAttesa.isNotEmpty ? 'Cosa vuoi sapere della foto?' : 'Scrivi a Surrexi')),
+                              : (_fotoInAttesa.isNotEmpty ? 'Cosa vuoi sapere della foto?' : 'Scrivi a $_nomeModo')),
                       hintStyle: TextStyle(color: t.testo3),
                       border: InputBorder.none,
                       isDense: true,
@@ -1349,7 +1353,7 @@ class _ChatPageState extends State<ChatPage> {
                 IconButton(
                   icon: Icon(_conversazione ? Icons.mic : Icons.mic_none,
                       color: _conversazione ? (_ascolto ? Colors.redAccent : const Color(0xFFFF8A9A)) : t.testo2),
-                  tooltip: _conversazione ? 'Conversazione a voce attiva: tocca per terminare' : 'Parla con Surrexi',
+                  tooltip: _conversazione ? 'Conversazione a voce attiva: tocca per terminare' : 'Parla con $_nomeModo',
                   onPressed: _microfono,
                 ),
                 Padding(
