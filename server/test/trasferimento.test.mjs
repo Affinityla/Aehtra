@@ -81,6 +81,8 @@ test('Thunder: prezzo confermato, un addebito, riapertura, attivazione con due m
   await riaperto.alarm();assert.equal(eliminati,0);
   visibili.add('restic/snapshots/'+snapshot);
   assert.equal((await riaperto.pianoFile(key,{...msg,job:'vecchio'})).status,409);
+  assert.equal((await riaperto.pianoFile(key,msg)).status,409);
+  await riaperto.ricevutaFile(key,piano.lavoro.id,snapshot);
   assert.equal((await riaperto.pianoFile(key,msg)).status,200);
   await riaperto.alarm();assert.equal(await riaperto.chatAttiva(),null);
   await riaperto.preparaIstanza({provider:'runpod',id:'secondo',token:'due'});

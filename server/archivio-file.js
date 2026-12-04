@@ -60,5 +60,9 @@ export async function rottaFile(req,env) {
   if (path==='piano' && req.method==='POST') return dati.pianoFile(key,await req.json());
   const permesso=await dati.permessoFile(key);
   if (!permesso || !path.startsWith('repo/')) return new Response(null,{status:403});
-  return oggettoRestic(req,env.ARCHIVIO_FILE,path.slice(5),permesso.scrittura);
+  const nome=path.slice(5);
+  const risposta=await oggettoRestic(req,env.ARCHIVIO_FILE,nome,permesso.scrittura);
+  if (risposta.ok && req.method==='POST' && /^snapshots\/[0-9a-f]{64}$/.test(nome))
+    await dati.ricevutaFile(key,permesso.job,nome.slice(10));
+  return risposta;
 }

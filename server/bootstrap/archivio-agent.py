@@ -51,15 +51,19 @@ def ripristina(p):
 
 
 def ferma(proc):
-    if proc:
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-            proc.wait(timeout=20)
-        except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
-            proc.wait()
-        except ProcessLookupError:
-            pass
+    if not proc:
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+        fine = time.monotonic() + 20
+        while time.monotonic() < fine:
+            proc.poll()
+            os.killpg(proc.pid, 0)
+            time.sleep(0.25)
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    proc.wait()
 
 
 def esegui():

@@ -57,6 +57,8 @@ export async function pianoDisco(st,env,key,msg) {
     }
     if(msg.azione==='conferma'){
       if(!v.lavoro || msg.job!==v.lavoro.id) return J({ok:v.ultimoJob===msg.job},v.ultimoJob===msg.job?200:409);
+      const ricevuta=await tx.get('ricevutaFile:'+snapshot);
+      if(ricevuta?.key!==key || ricevuta?.job!==msg.job) return J({errore:'Copia estranea a questa operazione.'},409);
       const data={id:snapshot,origine:v.provider+' '+v.id,quando:new Date().toISOString()};
       await tx.put({[ref]:{...v,lavoro:null,ultimoJob:msg.job,salvata:snapshot,errore:null},['fileCopia:'+snapshot]:data});
       const attiva=await tx.get('istanzaAttiva');

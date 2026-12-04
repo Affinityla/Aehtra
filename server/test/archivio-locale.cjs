@@ -25,8 +25,20 @@ r=a.ROOT;(r/'adattatori').mkdir();(r/'adattatori'/'un file.bin').write_bytes(os.
  for(let i=0;i<15 && !(await doo.chatAttiva());i++)await new Promise(r=>setTimeout(r,500));
  assert.equal((await doo.chatAttiva()).id,'prima');
  assert.equal((await doo.cancellaConBackup('runpod','prima')).status,202);
- const hash=await python('prima',`p=a.piano('leggi');assert p['fermo'];s=a.salva(p);a.piano('conferma',job=p['lavoro']['id'],snapshot=s);print(s)`);
- assert.match(hash,/^[0-9a-f]{64}$/);for(let i=0;i<15&&!eliminazioni;i++)await new Promise(r=>setTimeout(r,500));
+ const hash=await python('prima',`p=a.piano('leggi');assert p['fermo'];s=a.salva(p);print(s)`);
+ assert.match(hash,/^[0-9a-f]{64}$/);const bucket=await mf.getR2Bucket('ARCHIVIO_FILE','origine');
+ const pack=(await bucket.list({prefix:'restic/data/'})).objects[0].key;
+ const originale=await (await bucket.get(pack)).arrayBuffer();
+ await bucket.put(pack,'contenuto corrotto');
+ await python('prima',`import subprocess
+p=a.piano('leggi')
+try: a.restic(p['password'],'check','--read-data')
+except subprocess.CalledProcessError: pass
+else: raise AssertionError('La corruzione non è stata rilevata')`);
+ assert.equal(eliminazioni,0);
+ await bucket.put(pack,originale);
+ await python('prima',`p=a.piano('leggi');a.restic(p['password'],'check','--read-data');a.piano('conferma',job=p['lavoro']['id'],snapshot='${hash}')`);
+ for(let i=0;i<15&&!eliminazioni;i++)await new Promise(r=>setTimeout(r,500));
  assert.equal(eliminazioni,1);
  await doo.preparaIstanza({provider:'thunder',id:'42365671-47fe-481c-a069-c62e893dd031',token:'dopo'});
  await python('dopo',`p=a.piano('leggi');assert p['snapshot']=='${hash}';a.ripristina(p);a.piano('ripristinato',snapshot=p['snapshot'])`);

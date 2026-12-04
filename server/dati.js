@@ -91,7 +91,13 @@ export class Dati extends DurableObject {
   async pianoFile(key,msg) { return pianoDisco(this.ctx.storage,this.env,key,msg); }
   async permessoFile(key) {
     const st=this.ctx.storage,ref=await st.get('disco:'+key),v=ref && await st.get(ref);
-    return v && v.key===key ? {scrittura:Boolean(v.lavoro)} : null;
+    return v && v.key===key ? {scrittura:Boolean(v.lavoro),job:v.lavoro?.id} : null;
+  }
+  async ricevutaFile(key,job,snapshot) {
+    await this.ctx.storage.transaction(async tx=>{
+      const ref=await tx.get('disco:'+key),v=ref && await tx.get(ref);
+      if(v?.lavoro?.id===job && job) await tx.put('ricevutaFile:'+snapshot,{key,job});
+    });
   }
   async cancellaConBackup(provider,id) { return pianificaEliminazione(this.ctx.storage,provider,id); }
   async gestisciThunder(azione, corpo) {
