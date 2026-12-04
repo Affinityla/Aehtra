@@ -17,7 +17,7 @@ Lo snapshot va creato dalla VM pulita prima del primo avvio del servizio. Il fil
 
 ## Collegare Cloudflare
 
-Nel Worker **aehtra**, impostare **THUNDER_API_TOKEN** come secret del workspace Thunder. Impostare **THUNDER_SNAPSHOT** al nome esatto dello snapshot READY. Queste impostazioni si possono inserire nella dashboard Cloudflare. Il token deve consentire la lettura degli snapshot e la creazione, configurazione delle porte e cancellazione delle istanze nel workspace. Nessuna credenziale Thunder va nell’app. Se il template manca dal catalogo il server blocca l’acquisto.
+Nel Worker **aehtra**, impostare **THUNDER_API_TOKEN** come secret del workspace Thunder. Il Worker ha già **THUNDER_SNAPSHOT** impostato a **surrexi-duale-v1**. Queste impostazioni si possono inserire nella dashboard Cloudflare. Il token deve consentire la lettura degli snapshot e la creazione, configurazione delle porte e cancellazione delle istanze nel workspace. Nessuna credenziale Thunder va nell’app. Se il template manca dal catalogo il server blocca l’acquisto.
 
 ## Prima istanza acquistata nell’app
 
