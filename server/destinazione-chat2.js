@@ -14,7 +14,7 @@ export async function destinazioneChat2(env) {
   let p;
   try {
     const r = await fetch("https://api.runpod.io/v2/pods/" + id, {
-      headers: {authorization: "Bearer " + env.RUNPOD_API_KEY}, redirect: "error",
+      headers: {authorization: "Bearer " + env.RUNPOD_API_KEY}, redirect: "manual",
       signal: AbortSignal.timeout(6000),
     });
     if (r.ok) p = await r.json();
@@ -36,7 +36,7 @@ export async function destinazioneChat2(env) {
   // Compatibilità con l'installazione manuale, già attiva prima della migrazione.
   if (id === env.SURREXI2_POD_LEGACY) {
     const prova = await fetch(`https://${id}-8000.proxy.runpod.net/v1/surrexi2/gateway`, {
-      redirect: "error", signal: AbortSignal.timeout(3000),
+      redirect: "manual", signal: AbortSignal.timeout(3000),
     }).catch(() => null);
     if (!prova?.ok || (await prova.json().catch(() => ({}))).gateway !== "surrexi2")
       return {id, legacy: true};

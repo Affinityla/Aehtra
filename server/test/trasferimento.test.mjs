@@ -26,6 +26,7 @@ test('Thunder: prezzo confermato, un addebito, riapertura, attivazione con due m
   };
   let pronti=false,creati=0,eliminati=0,config=0,porta=0,pub,tokenChat;
   t.mock.method(globalThis,'fetch',async(u,o)=>{
+    assert.notEqual(o?.redirect,'error','workerd accetta solo manual o follow');
     const p=new URL(u).pathname;
     if(p==='/v1/snapshots/list')return Response.json([{name:'snap',status:'READY'}]);
     if(p==='/v2/pricing')return Response.json({pricing:{a6000_x1:.35,disk_gb:.0003}});
@@ -33,7 +34,7 @@ test('Thunder: prezzo confermato, un addebito, riapertura, attivazione con due m
     if(p==='/v2/status')return Response.json({specs:{a6000_x1:'available'}});
     if(p==='/v1/instances/create'){creati++;pub=Buffer.from(JSON.parse(o.body).public_key.split(' ')[1],'base64').subarray(-32);return Response.json({identifier:0,uuid});}
     if(p==='/v1/instances/list')return Response.json({0:{uuid,httpPorts:[]}});
-    if(p.endsWith('/ports')){porta++;return Response.json({});}
+    if(p.endsWith('/ports')){if(JSON.parse(o.body).add_ports)porta++;return Response.json({});}
     if(p==='/configura'){
       const key=await crypto.subtle.importKey('raw',pub,'Ed25519',false,['verify']);
       assert.ok(await crypto.subtle.verify('Ed25519',key,Buffer.from(o.headers['x-firma'],'base64'),new TextEncoder().encode(o.body)));
@@ -56,6 +57,7 @@ test('Thunder: prezzo confermato, un addebito, riapertura, attivazione con due m
   const riaperto=new Dati({storage:st},env);
   await riaperto.alarm();
   assert.equal(config,1);assert.equal(porta,1);
+  await riaperto.alarm();assert.equal(config,1);
   assert.equal(await riaperto.chatAttiva(),null);
   assert.equal(st.get('podurl'),'https://prima-8000.proxy.runpod.net');
   await riaperto.rottaPod('/api/aehtra/pod','POST','',JSON.stringify({url:'https://nuovo-8000.proxy.runpod.net'}));

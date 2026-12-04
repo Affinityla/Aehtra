@@ -5,7 +5,7 @@ export const configurato = env => Boolean(env.THUNDER_API_TOKEN && env.THUNDER_S
 async function richiesta(env, path, method='GET', data) {
   const headers = {'content-type':'application/json'};
   if (path.startsWith('/v1/')) headers.authorization = 'Bearer '+env.THUNDER_API_TOKEN;
-  const r = await fetch(api+path,{method,headers,body:data && JSON.stringify(data),redirect:'error',signal:AbortSignal.timeout(18000)});
+  const r = await fetch(api+path,{method,headers,body:data && JSON.stringify(data),redirect:'manual',signal:AbortSignal.timeout(18000)});
   if (r.status===404 && path.endsWith("/delete")) return {};
   if (!r.ok) throw Object.assign(new Error('Thunder Compute ha risposto '+r.status+'.'),{rifiutato:[400,401,403,409,429].includes(r.status)});
   return r.status === 204 ? {} : r.json();
@@ -61,9 +61,12 @@ export async function configuraThunder(env,p) {
   const payload=JSON.stringify({AFFINITY_TOKEN:await env.VERIFICA.tokenPod(),SURREXI2_TOKEN:p.token,SURREXI_THUNDER_PATH:p.accesso});
   const key=await crypto.subtle.importKey('jwk',p.firma,'Ed25519',false,['sign']);
   const sig=await crypto.subtle.sign('Ed25519',key,new TextEncoder().encode(payload));
-  const r=await fetch(base+'/configura',{method:'POST',redirect:'error',signal:AbortSignal.timeout(6000),
+  const r=await fetch(base+'/configura',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(6000),
     headers:{'content-type':'application/json','x-firma':btoa(String.fromCharCode(...new Uint8Array(sig)))},body:payload});
   return r.status===204;
+}
+export async function chiudiAvvioThunder(env,id) {
+  await richiesta(env,pathIstanza(id)+'/ports','PATCH',{remove_ports:[8111]});
 }
 export async function eliminaThunder(env,id) {
   if (!uuidThunder.test(id)) throw Error('Identificativo non valido.');
