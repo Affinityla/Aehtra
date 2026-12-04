@@ -13,7 +13,7 @@ Cosa fa, finché il pod è acceso:
   - ogni ENIGMI_ORE ore (predefinito 1): un lotto nuovo (la pausa decisa
     dall'admin viene rispettata dentro crea_enigmi);
   - ogni 10 minuti anche i casi del Detective (2/12/2026): un giallo per giro,
-    al massimo CASI_AL_GIORNO al giorno,
+    senza tetto giornaliero né limite dei casi in coda,
     più la riscrittura di quelli segnalati.
 Se il server è fermo (riaddestramento, riavvio), salta il giro e riprova dopo.
 
@@ -143,7 +143,6 @@ def rivedi(id_modello):
 # nel pannello del gioco. Prima di caricarli Aethra li rilegge da revisora (controlla_caso) e
 # prova a risolverli conoscendo solo i sospettati e gli indizi veri: se qualcosa non torna o
 # non trova il colpevole, il caso si butta.
-CASI_AL_GIORNO = int(os.environ.get("CASI_AL_GIORNO", "4"))
 TEMI_CASI = ["un museo di notte", "un treno per Venezia", "una villa sul lago", "un circo", "una nave da crociera",
              "un castello in montagna", "un teatro dell'opera", "una pasticceria di paese", "un osservatorio astronomico",
              "una scuola di danza", "un rifugio in alta quota", "una fiera di paese", "una biblioteca antica", "un vigneto in Toscana",
@@ -421,7 +420,7 @@ def casi_dal_server():
 
 
 def crea_casi():
-    """Un caso per giro, entro la quota del giorno."""
+    """Un caso per giro, senza un tetto giornaliero o di coda."""
     dati = casi_dal_server()
     if dati is None:
         return 0
@@ -430,8 +429,6 @@ def crea_casi():
     oggi = time.strftime("%Y-%m-%d")
     st = leggi_stato().get("casi_oggi") or {}
     fatti = st.get("n", 0) if st.get("data") == oggi else 0
-    if fatti >= CASI_AL_GIORNO:
-        return 0
     tema = TEMI_CASI[(int(time.time() // 3600) + fatti) % len(TEMI_CASI)]
     path = Path(CARTELLA, "bozze-detective", "nuovo.json")
     caso = prepara_caso(path, tema, dati)
@@ -486,8 +483,8 @@ def main():
         time.sleep(20)
     log("Server pronto, strada usata:", scegli_strada())
 
-    crea_lotto(id_modello)
     passo("Casi del Detective", crea_casi)
+    crea_lotto(id_modello)
     passo("Classificazione", A.classifica_vecchi, id_modello)
     rivedi(id_modello)
     ultimo_lotto = time.time()
