@@ -59,6 +59,54 @@ SYSTEM_PROMPT = (
 )
 
 app = FastAPI()
+if os.environ.get("SURREXI_THUNDER_PATH"):
+    @app.middleware("http")
+    async def ingresso_thunder(req: Request, call_next):
+        path = req.scope["path"]
+        accesso = "/" + os.environ["SURREXI_THUNDER_PATH"]
+        if path.startswith(accesso + "/"):
+            path = path[len(accesso):]
+            if path not in {"/salute", "/v1/chat/completions", "/v1/audio/speech", "/v1/audio/speech/flusso",
+                            "/voce/riferimento.wav", "/voce/riferimento.txt", "/enigmi/completions"}:
+                return Response(status_code=404)
+            req.scope["path"] = path
+            req.scope["raw_path"] = path.encode()
+        elif path == "/salute" and req.client and req.client.host == "127.0.0.1":
+            pass
+        elif path not in {"/v1/surrexi2/pronto", "/v1/surrexi2/completions"}:
+            return Response(status_code=404)
+        return await call_next(req)
+
+if os.environ.get("RUNPOD_POD_ID") or os.environ.get("SURREXI_DUALE") == "1":
+    @app.get("/v1/surrexi2/gateway")
+    def gateway_chat2():
+        return {"gateway": "surrexi2"}
+
+    @app.get("/v1/surrexi2/pronto")
+    def pronto_duale(req: Request):
+        import hmac
+        token = os.environ.get("SURREXI2_TOKEN", "")
+        if not token or not hmac.compare_digest(token, req.headers.get("x-surrexi2-token", "")):
+            return Response(status_code=403)
+        if _stato["pronto"]:
+            try:
+                with urllib.request.urlopen("http://127.0.0.1:8086/v1/models", timeout=3) as r:
+                    modelli = json.load(r).get("data", [])
+                if any(m.get("id") == "Qwen4-35B-A3B" for m in modelli):
+                    return {"surrexi": True, "qwen4": True}
+            except (OSError, ValueError):
+                pass
+        return Response(status_code=503)
+
+    @app.post("/v1/surrexi2/completions")
+    async def seconda_chat(req: Request):
+        # Il download può essere ancora in corso quando la chat classica parte.
+        try:
+            from surrexi2_proxy_vision import chat_surrexi2
+        except ImportError:
+            return Response(status_code=503, content="Gateway Surrexi 2.0 in preparazione.")
+        return await chat_surrexi2(req, req.headers.get("x-surrexi2-token", ""))
+
 _stato = {"pronto": False, "errore": None, "tok": None, "model": None}
 
 

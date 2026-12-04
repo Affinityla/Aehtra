@@ -8,9 +8,10 @@ import { runpodFetch, senzaGpu } from "./runpod.js";
 
 export const COMANDO_AVVIO_POD =
   'bash -c "for i in 1 2 3 4 5 6 7 8 9 10; do curl -fsSL https://aehtra.giveme1m.it/pod/avvio.sh -o /tmp/avvio.sh && break; sleep 5; done; bash /tmp/avvio.sh & /start.sh"';
+export const COMANDO_AVVIO_DUALE = COMANDO_AVVIO_POD.replace("/pod/avvio.sh", "/bootstrap-duale/v1/avvio.sh");
 export const COMANDO_AVVIO_POD_VECCHIO =
   'bash -c "for i in 1 2 3 4 5 6 7 8 9 10; do curl -fsSL https://affinity.sascau1607.workers.dev/pod/avvio.sh -o /tmp/avvio.sh && break; sleep 5; done; bash /tmp/avvio.sh & /start.sh"';
-export const comandoPodOk = (p) => p.args === COMANDO_AVVIO_POD || (p.status === "RUNNING" && p.args === COMANDO_AVVIO_POD_VECCHIO);
+export const comandoPodOk = (p) => p.args === COMANDO_AVVIO_DUALE || p.args === COMANDO_AVVIO_POD || (p.status === "RUNNING" && p.args === COMANDO_AVVIO_POD_VECCHIO);
 
 export function idPodDaUrl(url) {
   const m = /^https:\/\/([a-z0-9]+)-\d+\.proxy\.runpod\.net$/.exec(String(url || ""));
@@ -118,6 +119,7 @@ export async function leggiStoricoCosti(st) {
 export async function podUrlAggiornato(cx) {
   const st = cx.st, m = cx.memo;
   const url = (await st.get("podurl")) || "";
+  if (await st.get("istanzaAttiva") || await st.get("istanzaInAttesa") || await st.get("ordineIstanza")) return url;
   if (Date.now() - (m.ultimoControlloPod || 0) < 30000) return url;
   m.ultimoControlloPod = Date.now();
   try {
@@ -130,6 +132,7 @@ export async function podUrlAggiornato(cx) {
     if (accesi.some((p) => p.id === idAttuale)) return url;
     accesi.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
     const nuovo = `https://${accesi[0].id}-8000.proxy.runpod.net`;
+    if (await st.get("istanzaAttiva") || await st.get("istanzaInAttesa") || await st.get("ordineIstanza")) return (await st.get("podurl")) || "";
     await st.put("podurl", nuovo);
     await st.put("podaggiornato", new Date().toISOString());
     await st.put("podCambiatoQuando", Date.now());
@@ -150,14 +153,15 @@ export async function assicuraImpostazioniPod(cx, pod) {
   if (!cx.scrivi) return pod;
   const PT = await cx.env.VERIFICA.tokenPod();
   const porteNuove = Array.from(new Set([...(pod.ports || []), "8000/http"]));
+  const comando = pod.args===COMANDO_AVVIO_DUALE || (await cx.st.get("istanzaAttiva"))?.id === pod.id ? COMANDO_AVVIO_DUALE : COMANDO_AVVIO_POD;
   const envNuovo = { ...(pod.env || {}), AFFINITY_TOKEN: PT };
   const r = await runpodFetch(`https://api.runpod.io/v2/pods/${pod.id}`, {
     method: "PATCH", headers: intest(cx, { "content-type": "application/json" }),
-    body: JSON.stringify({ ports: porteNuove, env: envNuovo, args: COMANDO_AVVIO_POD }), signal: AbortSignal.timeout(15000),
+    body: JSON.stringify({ ports: porteNuove, env: envNuovo, args: comando }), signal: AbortSignal.timeout(15000),
   });
   if (r.status === 501) return pod;
   if (!r.ok) throw new Error("Non riesco a sistemare le impostazioni del pod: " + r.status + " " + (await r.text()).slice(0, 300));
-  const sistemato = { ...pod, ports: porteNuove, env: envNuovo, args: COMANDO_AVVIO_POD };
+  const sistemato = { ...pod, ports: porteNuove, env: envNuovo, args: comando };
   if (pod.status === "RUNNING") {
     await runpodFetch(`https://api.runpod.io/v2/pods/${pod.id}/action`, {
       method: "POST", headers: intest(cx, { "content-type": "application/json" }),

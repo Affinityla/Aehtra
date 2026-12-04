@@ -1,0 +1,152 @@
+import 'package:flutter/material.dart';
+
+class IstanzeThunder extends StatefulWidget {
+  final Map<String, dynamic> stato;
+  final Future<Map<String, dynamic>> Function(String) leggi;
+  final Future<(int, Map<String, dynamic>)> Function(
+      String, Map<String, dynamic>) invia;
+  final Future<void> Function() aggiorna;
+  const IstanzeThunder(
+      {super.key,
+      required this.stato,
+      required this.leggi,
+      required this.invia,
+      required this.aggiorna});
+
+  @override
+  State<IstanzeThunder> createState() => _IstanzeThunderState();
+}
+
+class _IstanzeThunderState extends State<IstanzeThunder> {
+  bool occupato = false;
+  void avviso(String testo) {
+    if (mounted)
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(testo)));
+  }
+
+  Future<void> acquista() async {
+    final catalogo = await widget.leggi('/api/surrexi/istanze-offerte');
+    if (!mounted) return;
+    final offerte =
+        (catalogo['offerte'] as List?)?.whereType<Map>().toList() ?? [];
+    if (offerte.isEmpty) {
+      avviso(catalogo['errore'] as String? ?? 'Nessuna GPU disponibile.');
+      return;
+    }
+    final scelta = await showModalBottomSheet<Map>(
+      context: context,
+      builder: (ctx) => SafeArea(
+          child: ListView(shrinkWrap: true, children: [
+        for (final o in offerte)
+          ListTile(
+              title: Text('${o['nome']}'),
+              subtitle: Text('${o['disco']} GB di disco'),
+              trailing: Text('${o['prezzoOra']} USD/h'),
+              onTap: () => Navigator.pop(ctx, o)),
+      ])),
+    );
+    if (scelta == null || !mounted) return;
+    final si = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+              title: const Text('Acquistare questa istanza Thunder?'),
+              content: Text(
+                  "${scelta['nome']} · ${scelta['prezzoOra']} USD/ora con disco. La fatturazione parte subito. "
+                  "Surrexi e Surrexi 2.0 passeranno qui quando entrambe saranno pronte. La vecchia istanza può continuare a costare."),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: const Text('Annulla')),
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: const Text('Acquista')),
+              ],
+            ));
+    if (si != true || !mounted) return;
+    final (_, r) = await widget.invia('/api/surrexi/istanze-crea',
+        {'gpu': scelta['gpu'], 'prezzoOra': scelta['prezzoOra']});
+    avviso(r['ok'] == true
+        ? 'Istanza acquistata. Preparazione delle due chatbot in corso.'
+        : '${r['errore']}');
+  }
+
+  Future<void> elimina(Map p) async {
+    var conferma = '';
+    final si = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+            builder: (ctx, cambia) => AlertDialog(
+                  title: Text('Eliminare Thunder #${p['numero']}?'),
+                  content: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const Text(
+                        'Il disco verrà cancellato. Per confermare, copia qui l’identificativo.'),
+                    SelectableText('${p['id']}'),
+                    TextField(
+                        autocorrect: false,
+                        onChanged: (v) => cambia(() => conferma = v.trim())),
+                  ]),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Annulla')),
+                    TextButton(
+                        onPressed: conferma == p['id']
+                            ? () => Navigator.pop(ctx, true)
+                            : null,
+                        child: const Text('Elimina')),
+                  ],
+                )));
+    if (si != true || !mounted) return;
+    final (_, r) = await widget.invia(
+        '/api/surrexi/istanze-elimina', {'id': p['id'], 'conferma': conferma});
+    avviso(r['ok'] == true ? 'Istanza eliminata.' : '${r['errore']}');
+  }
+
+  Future<void> esegui(Future<void> Function() azione) async {
+    if (occupato) return;
+    setState(() => occupato = true);
+    try {
+      await azione();
+      if (mounted) await widget.aggiorna();
+    } finally {
+      if (mounted) setState(() => occupato = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.stato;
+    final attesa = s['preparazione'];
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (attesa != null)
+        Text('Preparazione di Surrexi e Surrexi 2.0 su $attesa'),
+      if (attesa == null && s['attiva'] != null)
+        Text("Entrambe le chatbot sono su ${s['attiva']}"),
+      if (s['ordineInCorso'] == true)
+        const Text('Acquisto in verifica presso il provider.'),
+      if (s['configurato'] == false)
+        const Text('Thunder Compute richiede la configurazione sul server.'),
+      if (s['errore'] != null) Text('${s['errore']}'),
+      for (final p in (s['istanze'] as List? ?? []).whereType<Map>())
+        ListTile(
+            title: Text("Thunder #${p['numero']} · ${p['gpu']}"),
+            subtitle: Text('${p['fase']}'),
+            trailing: IconButton(
+                tooltip: 'Elimina istanza',
+                icon: const Icon(Icons.delete_outline),
+                onPressed: occupato || p['fase'] == 'attiva'
+                    ? null
+                    : () => esegui(() => elimina(p)))),
+      OutlinedButton.icon(
+          icon: const Icon(Icons.add_shopping_cart),
+          label: const Text('Acquista su Thunder Compute'),
+          onPressed: s['configurato'] == true &&
+                  !occupato &&
+                  attesa == null &&
+                  s['ordineInCorso'] != true
+              ? () => esegui(acquista)
+              : null),
+    ]);
+  }
+}

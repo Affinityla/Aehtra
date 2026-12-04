@@ -14,15 +14,16 @@ globalThis.fetch = async (target, options) => {
     return Response.json({}, {headers:{'x-surrexi-personalita':'surrexi2'}});
   }
   searches.push([url.href,options?.body || '']);
+  if (['api.tavily.com','api.exa.ai'].includes(url.host)) return Response.json({results:[]});
   assert.equal(url.host,'it.wikipedia.org');
   return Response.json({query:{pages:[{title:'Treni',fullurl:'https://example.test/treni',extract:'Fonte sintetica di prova'}]}});
 };
 const request = new Request('https://worker.test/api/surrexi/chat-qwen4',{
   method:'POST',headers:{'x-surrexi-admin':'test'},body:raw,
 });
-const result = await worker.fetch(request,{VERIFICA:{chiave:async()=>({admin:true})},SURREXI2_TOKEN:'test'});
+const result = await worker.fetch(request,{VERIFICA:{chiave:async()=>({admin:true})},CHAT_POD:{attuale:async()=>({id:'simulato',token:'test'})},TAVILY_API_KEY:'test',EXA_API_KEY:'test',SURREXI2_TOKEN:'test'});
 assert.equal(result.status,200);
-assert.equal(searches.length,1);
+assert.equal(searches.length,workerPath.endsWith('worker.mjs')?1:3);
 assert.equal(new URL(searches[0][0]).searchParams.get('gsrsearch'),'i treni per Firenze');
 assert.doesNotMatch(JSON.stringify(searches),/siamo|450|latticini|citazioni|Dati storici/i);
 assert.match(pod.ricercaServer,/Fonte sintetica/);

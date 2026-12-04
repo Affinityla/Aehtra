@@ -8,10 +8,10 @@ import { archivioSurrexi } from "./archivio.js";
 // Comprare = RunPod addebita la tariffa oraria da quando il pod parte. Eliminare cancella anche il suo disco
 // (/workspace): adattatore, log e modello scaricato su quel pod spariscono (l'adattatore resta anche sul server).
 import { gql } from "./runpod.js";
-import { COMANDO_AVVIO_POD, idPodDaUrl } from "./pod.js";
+import { COMANDO_AVVIO_DUALE, idPodDaUrl } from "./pod.js";
 
 const ROTTE = new Set(["/api/aehtra/pod-saldo", "/api/aehtra/pod-offerte", "/api/aehtra/pod-crea", "/api/aehtra/pod-elimina"]);
-export const rottaGestionePod = (percorso) => ROTTE.has(percorso);
+export const rottaGestionePod = (percorso) => ROTTE.has(percorso) || /^\/api\/aehtra\/istanze-(stato|offerte|crea|elimina)$/.test(percorso);
 
 const J = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { "content-type": "application/json" } });
 const idSicuro = (id) => String(id || "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 40);
@@ -26,6 +26,12 @@ export async function gestionePod(req, env, percorso) {
   const k = u.searchParams.get("k") || req.headers.get("x-aehtra-admin") || "";
   const v = k && env.VERIFICA ? await env.VERIFICA.chiave(k) : { admin: false };
   if (!v.admin) return J({ errore: "Serve la chiave admin." }, 403);
+  if (percorso.includes("/istanze-")) {
+    const azione = percorso.split("/istanze-")[1];
+    if (req.method !== (["stato","offerte"].includes(azione)?"GET":"POST")) return J({errore:"Metodo non consentito."},405);
+    try { return await archivioSurrexi(env).gestisciThunder(azione,req.method==="POST"?await req.json():{}); }
+    catch { return J({errore:"Thunder Compute non raggiungibile. Verifica lo stato prima di riprovare."},502); }
+  }
   const chiave = String(env.RUNPOD_API_KEY || "");
   if (!chiave) return J({ errore: "Chiave RunPod mancante nel server di Surrexi." }, 500);
   let corpo = {};
@@ -33,7 +39,7 @@ export async function gestionePod(req, env, percorso) {
   try {
     if (percorso === "/api/aehtra/pod-saldo") return J(await saldo(chiave));
     if (percorso === "/api/aehtra/pod-offerte") return J(await offerte(chiave, u.searchParams.get("cloud")));
-    if (percorso === "/api/aehtra/pod-crea" && req.method === "POST") return await crea(chiave, corpo);
+    if (percorso === "/api/aehtra/pod-crea" && req.method === "POST") return await crea(chiave, corpo, archivioSurrexi(env),env.VERIFICA);
     if (percorso === "/api/aehtra/pod-elimina" && req.method === "POST") return await elimina(chiave, corpo, await podInUso(env));
   } catch (e) {
     return J({ errore: String((e && e.message) || e).slice(0, 400) }, 502);
@@ -97,7 +103,7 @@ function envDa(lista) {
   return out;
 }
 
-async function crea(chiave, j) {
+async function crea(chiave, j, archivio,verifica) {
   const gpu = String(j.gpu || "").trim().slice(0, 80);
   const copiaDa = idSicuro(j.copiaDa);
   if (!gpu) return J({ errore: "Scegli una GPU." }, 400);
@@ -106,35 +112,52 @@ async function crea(chiave, j) {
     id name imageName dockerArgs ports volumeInGb containerDiskInGb volumeMountPath env } }`);
   const m = d && d.pod;
   if (!m || !m.imageName) return J({ errore: "Non trovo il pod da copiare (o non ha un'immagine)." }, 404);
-  const env = envDa(m.env);
+  const env = envDa(m.env).filter(e => !["SURREXI2_TOKEN","SURREXI2_VISION_URL","RUNPOD_POD_ID","AFFINITY_URL","SURREXI_THUNDER_PATH"].includes(e.key));
+  env.push({key: "SURREXI2_TOKEN", value: crypto.randomUUID() + crypto.randomUUID()});
   if (!env.some((e) => e.key === "AFFINITY_TOKEN")) return J({ errore: "Il pod da copiare non ha AFFINITY_TOKEN: il nuovo non saprebbe parlare col server." }, 400);
+  const ridotto=await verifica.tokenPod();
+  if (!ridotto) return J({errore:"Token del pod non disponibile."},503);
+  env.find(e=>e.key==="AFFINITY_TOKEN").value=ridotto;
   const disco = Math.max(60, Math.min(500, Number(j.disco) || Number(m.volumeInGb) || 100));
-  const nome = (String(j.nome || "").trim() || "aethra-" + new Date().toISOString().slice(0, 10)).replace(/[^\w .-]/g, "").slice(0, 60);
+  const porte = new Set(String(m.ports || "8000/http,8888/http,22/tcp").split(",").map(s => s.trim()).filter(Boolean));
+  porte.add("8000/http");
+  const nome = (String(j.nome || "").trim() || "surrexi-" + new Date().toISOString().slice(0, 10)).replace(/[^\w .-]/g, "").slice(0, 60);
   const cloud = j.cloud === "COMMUNITY" ? "COMMUNITY" : "SECURE";
   const envGql = "[" + env.map((e) => `{ key: ${S(e.key)}, value: ${S(e.value)} }`).join(", ") + "]";
-  const r = await gql(chiama, chiave, `mutation { podFindAndDeployOnDemand(input: {
+  const ordine={provider:"runpod", token:env.find(e=>e.key==="SURREXI2_TOKEN").value};
+  if (!await archivio.prenotaOrdine(ordine)) return J({errore:"Acquisto o trasferimento già in corso."},409);
+  let r;
+  try { r = await gql(chiama, chiave, `mutation { podFindAndDeployOnDemand(input: {
     cloudType: ${cloud}, gpuCount: 1, gpuTypeId: ${S(gpu)}, name: ${S(nome)},
-    imageName: ${S(m.imageName)}, dockerArgs: ${S(COMANDO_AVVIO_POD)},
-    ports: ${S(m.ports || "8000/http,8888/http,22/tcp")}, volumeInGb: ${disco},
-    containerDiskInGb: ${Math.max(20, Number(m.containerDiskInGb) || 50)}, volumeMountPath: ${S(m.volumeMountPath || "/workspace")},
+    imageName: ${S(m.imageName)}, dockerArgs: ${S(COMANDO_AVVIO_DUALE)},
+    ports: ${S([...porte].join(","))}, volumeInGb: ${disco},
+    containerDiskInGb: ${Math.max(20, Number(m.containerDiskInGb) || 50)}, volumeMountPath: "/workspace",
     env: ${envGql} }) { id name desiredStatus machine { gpuDisplayName } } }`);
+  } catch (e) {
+    if (e.rifiutato) await archivio.annullaOrdine();
+    return J({errore:e.rifiutato?"RunPod ha rifiutato la richiesta.":"Verifica dell’acquisto in corso presso RunPod."},502);
+  }
   const p = r && r.podFindAndDeployOnDemand;
-  if (!p || !p.id) return J({ errore: "RunPod non ha creato il pod (GPU non disponibile in questo momento?)." }, 409);
+  if (!p || !p.id) { await archivio.annullaOrdine(); return J({ errore: "RunPod non ha creato il pod (GPU non disponibile in questo momento?)." }, 409); }
+  await archivio.preparaIstanza({...ordine,id:p.id});
   return J({ ok: true, pod: { id: p.id, nome: p.name || nome, gpu: (p.machine && p.machine.gpuDisplayName) || gpu, stato: p.desiredStatus || "RUNNING" },
-    nota: "Il pod parte acceso: al primo avvio scarica il modello e l'adattatore (10-20 minuti) e da lì costa la tariffa oraria." });
+    nota: "Il pod parte acceso: al primo avvio prepara Surrexi con il suo adattatore e scarica Surrexi 2.0 con il supporto foto e passa a entrambe appena sono pronte. Il costo decorre dalla creazione." });
 }
 
 // Il pod che Surrexi usa adesso (scelto nel pannello o quello dell'ultimo indirizzo registrato): non si elimina.
 async function podInUso(env) {
   const usati = new Set();
-  try {
+  {
     const dati = archivioSurrexi(env);
+    const stato = await (await dati.gestisciThunder("stato",{})).json();
+    if (stato.preparazione) usati.add(stato.preparazione);
+    if (stato.attiva) usati.add(stato.attiva);
     const pref = await (await dati.rottaPod("/api/aehtra/pod-preferito", "GET", "", null)).json();
     if (pref && pref.id) usati.add(pref.id);
     const url = await (await dati.rottaPod("/api/aehtra/pod", "GET", "", null)).json();
     const daUrl = url && url.url ? idPodDaUrl(url.url) : null;
     if (daUrl) usati.add(daUrl);
-  } catch (e) {}
+  }
   return usati;
 }
 

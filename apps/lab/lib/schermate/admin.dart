@@ -11,6 +11,7 @@ import 'personalita.dart';
 import 'file_addestramento.dart';
 import '../servizi/dispositivo.dart';
 import 'indietro.dart';
+import 'istanze_thunder.dart';
 import '../servizi/senza_chiavi.dart';
 
 /// Pannello admin dell'app Surrexi Lab: visibile solo a chi ha la chiave admin
@@ -70,6 +71,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   int _podVramMin = 0; // GB: 0 = tutte
   int _podCostoMax = 0; // centesimi di $/h: 0 = nessun limite
   Map<String, dynamic>? _saldo;
+  Map<String, dynamic> _istanze = {};
 
   @override
   void dispose() {
@@ -161,7 +163,9 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
   Future<void> _caricaPod() async {
     final j = await _getAdmin('/api/surrexi/pod-elenco');
     final saldo = await _getAdmin('/api/surrexi/pod-saldo');
+    final istanze = await _getAdmin('/api/surrexi/istanze-stato');
     if (!mounted) return;
+    _istanze = istanze;
     if (saldo.containsKey('saldo')) _saldo = saldo;
     final lista = (j['pods'] as List?)?.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
     setState(() {
@@ -1293,7 +1297,7 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         content: Text(
           '${scelta['nome']} (${scelta['vramGb'] ?? '?'} GB).\n\n'
           'Parte acceso e costa $prezzo da subito, finché non lo spegni. '
-          'Al primo avvio scarica il modello e l\'adattatore: Surrexi è pronta lì dopo 10-20 minuti.',
+          'Entrambe le chatbot passano alla nuova istanza quando i due modelli sono pronti. Il vecchio pod può continuare a costare.',
           style: const TextStyle(color: Colors.white70, fontSize: 13),
         ),
         actions: [
@@ -1627,13 +1631,14 @@ class _AdminState extends State<_Admin> with SingleTickerProviderStateMixin {
         child: Align(
           alignment: Alignment.centerLeft,
           child: OutlinedButton.icon(
-            onPressed: elenco == null ? null : _compraPod,
+            onPressed: elenco == null || _istanze['preparazione'] != null || _istanze['ordineInCorso'] == true ? null : _compraPod,
             icon: const Icon(Icons.add_shopping_cart, size: 18, color: kOro),
             label: const Text('Compra un pod nuovo', style: TextStyle(fontSize: 13, color: kOro)),
           ),
         ),
       ),
 
+      IstanzeThunder(stato: _istanze, leggi: _getAdmin, invia: _postAdminJson, aggiorna: _caricaPod),
       // ── 3. Costi ──
       _titolo('Costi'),
       if (_saldo != null) ...[

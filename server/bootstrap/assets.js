@@ -1,0 +1,18 @@
+// Percorso distinto per i nuovi acquisti. I pod esistenti conservano il loro avvio.
+import avvio from './avvio.sh';
+import server from '../pubblico/pod/aehtra_server.py';
+import adattatore from '../pubblico/pod/aehtra_adattatore.py';
+import gateway from '../pubblico/pod/surrexi2_proxy_vision.py';
+import qwen from '../pubblico/pod/surrexi2_avvio.sh';
+import pesi from '../pubblico/pod/qwen4-files.tsv';
+import voce from '../pubblico/pod/voce_avvia.sh';
+import sintesi from '../pubblico/pod/aehtra_voce.py';
+const file = new Map(Object.entries({
+  'avvio.sh': avvio, 'aehtra_server.py': server, 'aehtra_adattatore.py': adattatore,
+  'surrexi2_proxy_vision.py': gateway, 'surrexi2_avvio.sh': qwen, 'qwen4-files.tsv': pesi,
+  'voce_avvia.sh': voce, 'aehtra_voce.py': sintesi,
+}));
+export function assetDuale(path) {
+  const contenuto = file.get(path.slice('/bootstrap-duale/v1/'.length));
+  return new Response(contenuto || null, {status: contenuto ? 200 : 404});
+}

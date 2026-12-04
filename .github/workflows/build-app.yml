@@ -25,18 +25,27 @@ jobs:
           dart analyze
           SURREXI_TEST_PAYLOAD="$RUNNER_TEMP/contesto.json" dart test
       - name: Verifica il payload Qwen4 senza contattare la produzione
-        if: github.ref_name == 'feature/surrexi-2-memoria'
+        if: github.ref_name == 'feature/surrexi-2-memoria' || github.ref_name == 'feature/istanze-app'
         run: |
           git fetch --no-tags --depth=1 origin 6f1d01defc8a6c2932d87239423a19dd751128af
           python3 -m venv "$RUNNER_TEMP/ctx-venv"
           "$RUNNER_TEMP/ctx-venv/bin/pip" install --quiet fastapi pillow
           "$RUNNER_TEMP/ctx-venv/bin/python" server/test/contesto/verifica.py "$RUNNER_TEMP/contesto.json"
+      - uses: actions/setup-node@v4
+        if: github.ref_name == 'feature/istanze-app'
+        with: { node-version: '24' }
+      - name: Verifica acquisto e trasferimento senza addebiti
+        if: github.ref_name == 'feature/istanze-app'
+        run: |
+          node --test server/test/*.test.mjs
+          "$RUNNER_TEMP/ctx-venv/bin/pip" install --quiet httpx
+          "$RUNNER_TEMP/ctx-venv/bin/python" -m unittest discover -s server/test -p 'test_pod_duale.py'
       - name: Controllo dell'app Lab
         working-directory: apps/lab
         run: |
           flutter pub get
           flutter analyze --no-fatal-infos
-          flutter test test/personalita_test.dart test/documenti_chat_test.dart test/allegati_surrexi2_test.dart test/voce_surrexi2_test.dart
+          flutter test
   android:
     needs: verifica
     if: false # disattivato: per ora si lavora solo su iOS
@@ -153,6 +162,13 @@ jobs:
           cp -R build/ios/iphoneos/Runner.app Payload/
           cp firebase/GoogleService-Info.plist Payload/Runner.app/GoogleService-Info.plist
           zip -qr Surrexi.ipa Payload
+      - name: Consegna IPA nella bozza privata
+        if: github.ref_name == 'feature/istanze-app'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          test "$(gh release view prova-istanze-ios-66 --json isDraft --jq .isDraft)" = true
+          cp Surrexi.ipa Surrexi-0.18.37-66.ipa
+          gh release upload prova-istanze-ios-66 Surrexi-0.18.37-66.ipa
       - name: Cifra la build per il destinatario
         if: github.ref_name == 'feature/surrexi-2-memoria'
         env:
@@ -167,7 +183,7 @@ jobs:
           path: apps/lab/Surrexi.ipa.p7m
           retention-days: 1
       - uses: actions/upload-artifact@v4
-        if: github.ref_name != 'feature/surrexi-2-memoria'
+        if: github.ref_name != 'feature/surrexi-2-memoria' && github.ref_name != 'feature/istanze-app'
         with: { name: Surrexi-ipa, path: apps/lab/Surrexi.ipa }
       - name: Pubblica nelle Release
         if: github.ref == 'refs/heads/main'

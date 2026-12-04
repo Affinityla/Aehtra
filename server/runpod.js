@@ -16,7 +16,7 @@ export async function gql(chiama, chiave, query) {
     body: JSON.stringify({ query }), signal: AbortSignal.timeout(15000),
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok || (j.errors && j.errors.length)) throw new Error("GraphQL RunPod " + r.status + ": " + JSON.stringify(j.errors || j).slice(0, 300));
+  if (!r.ok || (j.errors && j.errors.length)) throw Object.assign(new Error("GraphQL RunPod " + r.status + ": " + JSON.stringify(j.errors || j).slice(0, 300)), {rifiutato:[400,401,403,429].includes(r.status) || j.errors?.every(e=>e.extensions?.code==="GRAPHQL_VALIDATION_FAILED")});
   return j.data;
 }
 // pod della GraphQL nella forma della v2

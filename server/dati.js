@@ -3,8 +3,11 @@
 // le sue chiavi (ingresso «Verifica» del gioco) e da lì in poi si leggono e scrivono solo qui.
 import { DurableObject } from "cloudflare:workers";
 import { COPPIE_CALIBRA, RIPETUTE_CALIBRA } from "./calibra.js";
-import { leggiStoricoCosti, riconciliaPod, podUrlAggiornato, spegniSeAcceso, storicoAdd } from "./pod.js";
+import { idPodDaUrl, leggiStoricoCosti, riconciliaPod, podUrlAggiornato, spegniSeAcceso, storicoAdd } from "./pod.js";
 
+import {gql} from "./runpod.js";
+import {controllaIstanza, origine} from "./istanze.js";
+import {acquistaThunder, ordineThunder, ritrovaThunder, configurato, offerteThunder, eliminaThunder} from "./thunder.js";
 // Gruppi già spostati e le chiavi che si portano dietro (prefissi dell'archivio del gioco).
 export const GRUPPI = {
   base: {
@@ -58,6 +61,68 @@ export class Dati extends DurableObject {
 
   // ---- Pod e costi (2/12/2026: dal gioco a Surrexi). Chiamato dal gioco con l'ingresso «Pod».
   cxPod() { return { st: this.ctx.storage, env: this.env, memo: this.memoPod, scrivi: true }; }
+  async preparaIstanza(p) {
+    origine(p);
+    const st = this.ctx.storage;
+    await st.transaction(async tx => {
+      if (p.provider === "thunder") await tx.put("thunder:"+p.id, {id:p.id, numero:p.numero, gpu:p.gpu});
+      await tx.put("istanzaInAttesa",p);
+      await tx.delete("ordineIstanza");
+      await tx.setAlarm(Date.now()+3000);
+    });
+  }
+  async prenotaOrdine(dettagli) {
+    return this.ctx.storage.transaction(async tx=>{
+      if (await tx.get("ordineIstanza") || await tx.get("istanzaInAttesa")) return false;
+      await tx.put("ordineIstanza",{...dettagli,quando:Date.now()});
+      await tx.setAlarm(Date.now()+60000);
+      return true;
+    });
+  }
+  async annullaOrdine() { await this.ctx.storage.delete("ordineIstanza"); }
+  async chatAttiva() {
+    const p = await this.ctx.storage.get("istanzaAttiva");
+    return p ? {provider:p.provider,id:p.id,token:p.token} : null;
+  }
+  async gestisciThunder(azione, corpo) {
+    const st=this.ctx.storage;
+    const stato = async () => {
+      const pending=await st.get("istanzaInAttesa"), active=await st.get("istanzaAttiva");
+      const lista=Array.from((await st.list({prefix:"thunder:"})).values()).map(p=>({...p,
+        fase:p.id===active?.id?"attiva":p.id===pending?.id?"preparazione":"inattiva"}));
+      return {configurato:configurato(this.env),istanze:lista, preparazione:pending?.id || null, attiva:active?.id || null,
+        ordineInCorso:Boolean(await st.get("ordineIstanza"))};
+    };
+    if (azione==="stato") return J(await stato());
+    if (!configurato(this.env)) return J({errore:"Configura il token Thunder e il template privato di Surrexi sul server."},503);
+    if (azione==="elimina") {
+      const p=await st.get("thunder:"+corpo.id);
+      if (!p || corpo.conferma!==p.id) return J({errore:"Conferma l’identificativo dell’istanza."},400);
+      if ((await st.get("istanzaAttiva"))?.id===p.id) return J({errore:"Entrambe le chatbot usano questa istanza. Trasferiscile prima di eliminarla."},409);
+      await st.transaction(async tx=>{
+        if ((await tx.get("istanzaInAttesa"))?.id===p.id) await tx.delete("istanzaInAttesa");
+        if ((await tx.get("istanzaAttiva"))?.id===p.id) throw Error("Istanza in uso.");
+      });
+      await eliminaThunder(this.env,p.id);
+      await st.delete("thunder:"+p.id);
+      return J({ok:true});
+    }
+    const offerte=await offerteThunder(this.env);
+    if (azione==="offerte") return J({offerte});
+    const scelta=offerte.find(o=>o.gpu===corpo.gpu && o.prezzoOra===corpo.prezzoOra);
+    if (!scelta) return J({errore:"Disponibilità o prezzo cambiati. Riapri le offerte."},409);
+    const ordine=await ordineThunder(scelta);
+    if (!await this.prenotaOrdine(ordine)) return J({errore:"C’è già un acquisto o un trasferimento in corso."},409);
+    try {
+      const p=await acquistaThunder(this.env,scelta,ordine);
+      await this.preparaIstanza(p);
+      return J({ok:true,id:p.id});
+    } catch (e) {
+      // Una risposta esplicita di rifiuto non ha allocato una macchina.
+      if (e.rifiutato) await this.annullaOrdine();
+      return J({errore:e.rifiutato?e.message:"Acquisto da verificare sul provider prima di ripeterlo."},502);
+    }
+  }
   async rottaPod(percorso, metodo, cerca, corpo) {
     const stato = await this.assicura("pod");
     if (!(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(Date.now() + 15 * 60 * 1000);
@@ -70,14 +135,20 @@ export class Dati extends DurableObject {
       case "/api/aehtra/pod-scelto": {
         const j = json(); if (!j) return new Response("json", { status: 400 });
         const url = String(j.url || "").trim(); if (!urlOk(url)) return new Response("url", { status: 400 });
-        if (url !== (await st.get("podurl"))) { await st.put("podurl", url); await st.put("podaggiornato", new Date().toISOString()); }
-        await st.put("podCambiatoQuando", Date.now());
+        await st.transaction(async tx=>{
+          const scelta=await tx.get("sceltaManuale");
+          if ((await tx.get("istanzaAttiva") || await tx.get("istanzaInAttesa")) &&
+              (scelta?.id!==idPodDaUrl(url) || Date.now()-scelta.quando>60000)) return;
+          await tx.delete(["istanzaAttiva","istanzaInAttesa","sceltaManuale"]);
+          await tx.put({podurl:url,podaggiornato:new Date().toISOString(),podCambiatoQuando:Date.now()});
+        });
         return J({ ok: true, url });
       }
       case "/api/aehtra/pod": {
         if (metodo === "POST") {
           const j = json(); if (!j) return new Response("json", { status: 400 });
           const url = String(j.url || "").trim(); if (!urlOk(url)) return new Response("url", { status: 400 });
+          if (await st.get("istanzaAttiva") || await st.get("istanzaInAttesa") || await st.get("ordineIstanza")) return J({ok:true});
           await st.put("podurl", url); await st.put("podaggiornato", new Date().toISOString());
           return J({ ok: true, url });
         }
@@ -89,12 +160,16 @@ export class Dati extends DurableObject {
           const j = json(); if (!j) return new Response("json", { status: 400 });
           const id = String(j.id || "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 40);
           if (!id) return new Response("id", { status: 400 });
-          await st.put("podPreferito", id);
+          await st.put({podPreferito:id,sceltaManuale:{id,quando:Date.now()}});
           return J({ ok: true, id });
         }
         return J({ id: (await st.get("podPreferito")) || null });
       }
-      case "/api/aehtra/podurl-attuale": return J({ url: await podUrlAggiornato(cx) });
+      case "/api/aehtra/podurl-attuale": {
+        // Le operazioni privilegiate del vecchio gestore RunPod non si applicano a Thunder.
+        if ((await st.get("istanzaAttiva"))?.provider==="thunder") return J({url:null});
+        return J({url:await podUrlAggiornato(cx)});
+      }
       case "/api/aehtra/usato": await st.put("ultimoUsoChat", Date.now()); return J({ ok: true });
       case "/api/aehtra/ultimo-avvio":
         if (metodo === "POST") { await st.put("ultimoAvvioRichiesto", Date.now()); return J({ ok: true }); }
@@ -138,6 +213,27 @@ export class Dati extends DurableObject {
 
   // Controllo ogni 15 minuti: tiene in ordine storico e tariffa e spegne il pod dopo un'ora senza domande.
   async alarm() {
+    const st=this.ctx.storage;
+    const ordine=await st.get("ordineIstanza");
+    if (ordine) {
+      await st.setAlarm(Date.now()+60000);
+      let trovata;
+      try {
+        if (ordine.provider==="thunder") trovata=await ritrovaThunder(this.env,ordine);
+        else {
+          const resp=await gql(fetch,this.env.RUNPOD_API_KEY,"query { myself { pods { id env } } }");
+          const vm=resp.myself.pods.find(p=>p.env?.some(v=>v==="SURREXI2_TOKEN="+ordine.token || (v.key==="SURREXI2_TOKEN" && v.value===ordine.token)));
+          if (vm) trovata={...ordine,id:vm.id};
+        }
+        if (trovata && (await st.get("ordineIstanza"))?.token===ordine.token) await this.preparaIstanza(trovata);
+      } catch { /* Il provider può essere ancora indisponibile. */ }
+      if (!trovata) return;
+    }
+    if (await st.get("istanzaInAttesa")) {
+      await st.setAlarm(Date.now()+30000);
+      try { await controllaIstanza(st,this.env); } catch { /* Il prossimo allarme riprova. */ }
+      if (await st.get("istanzaInAttesa")) return;
+    }
     const cx = this.cxPod();
     try { await riconciliaPod(cx, true); } catch (e) {}
     try {

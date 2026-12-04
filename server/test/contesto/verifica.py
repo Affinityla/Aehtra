@@ -80,3 +80,5 @@ if __name__ == '__main__':
         dati = json.loads(subprocess.check_output(['node',HERE/'relay.mjs',tmp/'worker.mjs',sys.argv[1]]))
         asyncio.run(verifica(carica(tmp/'gateway64.py'),dati))
         asyncio.run(verifica(carica(HERE.parents[1]/'pubblico/pod/surrexi2_proxy.py'),dati))
+        dati = json.loads(subprocess.check_output(['node',HERE/'relay.mjs',HERE.parents[1]/'surrexi/index.js',sys.argv[1]]))
+        asyncio.run(verifica(carica(HERE.parents[1]/'pubblico/pod/surrexi2_proxy_vision.py'),dati))
