@@ -100,36 +100,11 @@ def ritira_feedback():
             for e in nuovi:
                 f.write(json.dumps(e, ensure_ascii=False) + "\n")
         open(f_cur, "w").write(str(da))
-    # le correzioni e le conferme diventano esempi per imparare
-    esempi = []
-    for e in nuovi:
-        q, a = e.get("domanda"), e.get("risposta_giusta") or (e.get("risposta") if e.get("tipo") == "conferma" else None)
-        # dal 1/12/2026 correzioni e conferme passano dall'approvazione dell'admin
-        # (vedi ritira_approvati): qui non diventano più esempi da sole
-        if False and e.get("tipo") in ("correzione", "conferma") and isinstance(q, str) and isinstance(a, str) and a.strip():
-            esempi.append({"messages": [{"role": "user", "content": q}, {"role": "assistant", "content": a.strip()}]})
-    # indizi corretti da Aethra dopo una segnalazione dell'admin e poi approvati:
-    # diventano esempi per riconoscere l'errore e per scrivere l'indizio giusto
-    for e in nuovi:
-        if e.get("tipo") != "indizio_corretto":
-            continue
-        parola, prima, dopo, motivo = e.get("parola"), e.get("prima"), e.get("dopo"), e.get("motivo")
-        if not all(isinstance(x, str) and x.strip() for x in (parola, prima, dopo, motivo)):
-            continue
-        indizi = e.get("indizi") or []
-        k = int(e.get("indice", 0)) + 1
-        esempi.append({"messages": [
-            {"role": "user", "content": f"Controlla questo indizio di AFFINITY per la parola «{parola}»: «{prima}». Va bene?"},
-            {"role": "assistant", "content": f"No: {motivo}. Meglio così: «{dopo}»."}]})
-        esempi.append({"messages": [
-            {"role": "user", "content": f"Scrivi l'indizio numero {k} di 5 (dal più vago al più preciso) per la parola «{parola}» di AFFINITY."
-                + (" Gli altri indizi sono: " + " | ".join(x for j, x in enumerate(indizi) if j != k - 1) if indizi else "")},
-            {"role": "assistant", "content": dopo}]})
-    if esempi:
-        with open(FB + "/esempi_da_imparare.jsonl", "a") as f:
-            for x in esempi:
-                f.write(json.dumps(x, ensure_ascii=False) + "\n")
-    log(f"Feedback nuovi: {len(nuovi)} (esempi da imparare: {len(esempi)})")
+    # Evento di moderazione: archivia come feedback, non fare ingestione automatica.
+    # Gli indizi di Allusive devono passare da un lotto esplicitamente autorizzato
+    # per l'adattatore del gioco, mai dalla coda generale di Surrexi.
+    separati = sum(e.get("tipo") == "indizio_corretto" for e in nuovi if isinstance(e, dict))
+    log(f"Feedback archiviati: {len(nuovi)} (indizi Allusive non aggiunti alla coda Surrexi: {separati})")
     return len(nuovi)
 
 
