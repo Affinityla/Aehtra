@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   ios:
-    if: github.ref == 'refs/heads/ci/ipa-privato-70'
+    if: github.ref == 'refs/heads/ci/ipa-privato-71'
     permissions:
       contents: write
     runs-on: macos-15-intel
@@ -20,10 +20,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$(gh release view prova-mira-ios-70 --json isDraft --jq .isDraft)" = true
-          gh release view prova-mira-ios-70 --json body --jq .body | awk 'NF {last=$0} END {print last}' | base64 -D | gzip -dc > "$RUNNER_TEMP/surrexi70-sorgenti.patch"
-          echo "70399bb3baa6156ffe4a27bab09955d45719fc93753ebb43d1ade9a763098a7f  $RUNNER_TEMP/surrexi70-sorgenti.patch" | shasum -a 256 -c -
-          git apply "$RUNNER_TEMP/surrexi70-sorgenti.patch" 2>"$RUNNER_TEMP/applica.log"
+          test "$(gh release view prova-mira-ios-71 --json isDraft --jq .isDraft)" = true
+          gh release view prova-mira-ios-71 --json body --jq .body | awk 'NF {last=$0} END {print last}' | base64 -D | gzip -dc > "$RUNNER_TEMP/surrexi71-sorgenti.patch"
+          echo "43db20a21ad8f0f4b55bd4bc283b6b681c4fde9837ba2e21b77606a0ec7dc4cd  $RUNNER_TEMP/surrexi71-sorgenti.patch" | shasum -a 256 -c -
+          git apply "$RUNNER_TEMP/surrexi71-sorgenti.patch" 2>"$RUNNER_TEMP/applica.log"
       - uses: subosito/flutter-action@v2
         with: { channel: stable }
       # Con image_picker/file_picker Flutter passa a Swift Package Manager e il
@@ -75,7 +75,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$(gh release view prova-mira-ios-70 --json isDraft --jq .isDraft)" = true
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Payload/Runner.app/Info.plist)" = 70
-          mv Surrexi.ipa Surrexi-0.18.41-70.ipa
-          gh release upload prova-mira-ios-70 Surrexi-0.18.41-70.ipa
+          test "$(gh release view prova-mira-ios-71 --json isDraft --jq .isDraft)" = true
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Payload/Runner.app/Info.plist)" = 71
+          mv Surrexi.ipa Surrexi-0.18.42-71.ipa
+          gh release upload prova-mira-ios-71 Surrexi-0.18.42-71.ipa
